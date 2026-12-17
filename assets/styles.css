@@ -268,14 +268,14 @@ h1,h2,h3,h4{margin:0;font-weight:700}
 /* ---------- Filters / segmented ---------- */
 .toolbar{display:grid;gap:10px;margin-bottom:18px}
 .seg{display:inline-flex;padding:4px;border-radius:14px;background:var(--basalt-2);border:1px solid var(--line);gap:2px;max-width:100%;overflow-x:auto;scrollbar-width:none}
-.seg button{height:34px;padding:0 14px;border-radius:10px;font-size:13.5px;font-weight:500;color:var(--sand);white-space:nowrap;transition:all .2s}
+.seg button{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 14px;border-radius:10px;font-size:13.5px;font-weight:500;color:var(--sand);white-space:nowrap;transition:all .2s}
 .seg button.on{background:var(--basalt-4);color:var(--gold-hi);box-shadow:inset 0 0 0 1px rgba(201,162,75,.35)}
 .chips{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
 .chips::-webkit-scrollbar{display:none}
 .chip{flex:none;display:inline-flex;align-items:center;gap:7px;height:36px;padding:0 13px;border-radius:999px;font-size:13.5px;color:var(--sand);background:var(--basalt-2);border:1px solid var(--line);white-space:nowrap;transition:all .2s}
 .chip.on{color:var(--ivory);border-color:var(--c,var(--gold));background:color-mix(in srgb,var(--c,var(--gold)) 14%,var(--basalt-2))}
 .search{position:relative}
-.search input{width:100%;height:44px;padding:0 42px 0 14px;border-radius:14px;background:var(--basalt-2);border:1px solid var(--line);outline:none}
+.search input{width:100%;height:44px;padding-block:0;padding-inline:42px 14px;border-radius:14px;background:var(--basalt-2);border:1px solid var(--line);outline:none}
 .search input:focus{border-color:var(--gold-deep)}
 .search svg{position:absolute;inset-inline-start:13px;top:12px;width:20px;height:20px;color:var(--sand-dim)}
 
@@ -324,6 +324,8 @@ h1,h2,h3,h4{margin:0;font-weight:700}
 .textarea{min-height:92px;resize:vertical;line-height:1.6}
 .input:focus,.textarea:focus,.select:focus{border-color:var(--gold-deep);box-shadow:0 0 0 3px rgba(201,162,75,.12)}
 .input[type=date],.input[type=time]{direction:ltr;text-align:right}
+.ltr-field{direction:ltr;text-align:right}
+[dir=ltr] .ltr-field,[dir=ltr] .input[type=date],[dir=ltr] .input[type=time]{text-align:left}
 .row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .pick{display:flex;flex-wrap:wrap;gap:8px}
 .pick button{height:38px;padding:0 13px;border-radius:12px;font-size:13.5px;color:var(--sand);background:var(--basalt);border:1px solid var(--line);display:inline-flex;align-items:center;gap:7px}
@@ -381,7 +383,8 @@ h1,h2,h3,h4{margin:0;font-weight:700}
 .pw-wrap .input{padding-inline-end:48px}
 .pw-wrap button{position:absolute;inset-inline-end:6px;top:6px;width:36px;height:34px;display:grid;place-items:center;color:var(--sand-dim);border-radius:10px}
 .pw-wrap button svg{width:18px;height:18px}
-.auth-foot{text-align:center;margin-top:22px;font-size:12px;color:var(--sand-dim);direction:ltr}
+.auth-foot{display:flex;flex-direction:column;align-items:center;gap:6px;margin-top:22px;font-size:12px;color:var(--sand-dim)}
+.auth-foot span{direction:ltr}
 
 .loading{min-height:80dvh;display:grid;place-items:center}
 .loading svg{width:70px;height:70px}
@@ -444,3 +447,50 @@ h1,h2,h3,h4{margin:0;font-weight:700}
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation:none!important;transition:none!important}
 }
+
+/* ---------- Language button ---------- */
+.lang-btn{height:36px;min-width:42px;padding:0 10px;border-radius:12px;font-weight:600;font-size:13.5px;color:var(--gold-hi);border:1px solid rgba(201,162,75,.38);background:rgba(201,162,75,.06);transition:background .2s}
+.lang-btn:hover{background:rgba(201,162,75,.14)}
+.sun{position:absolute;width:180px;height:180px;bottom:22px;border-radius:50%;background:radial-gradient(circle,rgba(235,203,126,.32),rgba(201,162,75,.08) 45%,transparent 70%);pointer-events:none}
+
+/* ---------- Quick add ---------- */
+.qa-item{width:100%;text-align:start}
+.qa-ic{width:38px;height:38px;border-radius:12px}
+.qa-ic svg{width:20px;height:20px}
+.qa-chev{width:18px;height:18px;color:var(--sand-dim)}
+
+/* ---------- Alert banner (sound + one-time banner) ---------- */
+#alerts{position:fixed;z-index:95;top:calc(var(--safe-t) + 12px);inset-inline:0;display:grid;justify-items:center;gap:8px;pointer-events:none;padding:0 12px}
+.alert-banner{pointer-events:auto;display:flex;align-items:center;gap:12px;width:min(460px,100%);padding:12px 12px 12px 14px;border-radius:20px;text-align:start;
+  background:linear-gradient(135deg,rgba(58,46,28,.97),rgba(33,28,22,.97));border:1px solid rgba(201,162,75,.55);
+  box-shadow:0 24px 50px -18px rgba(0,0,0,.85),0 0 0 4px rgba(201,162,75,.08);animation:bannerIn .45s var(--ease) both}
+.alert-banner.out{animation:bannerOut .5s var(--ease) both}
+.ab-ic{flex:none;width:40px;height:40px;border-radius:13px;display:grid;place-items:center;color:#1A1409;background:linear-gradient(140deg,var(--gold-hi),var(--gold) 60%,#A8822F)}
+.ab-ic svg{width:20px;height:20px}
+.ab-txt{flex:1;min-width:0}
+.ab-txt b{display:block;font-size:14.5px;color:var(--gold-hi)}
+.ab-txt span{display:block;font-size:13.5px;color:var(--ivory);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ab-x{flex:none;width:28px;height:28px;display:grid;place-items:center;border-radius:9px;color:var(--sand-dim)}
+.ab-x svg{width:16px;height:16px}
+.ab-x:hover{background:rgba(255,255,255,.06)}
+@keyframes bannerIn{from{opacity:0;transform:translateY(-16px) scale(.98)}to{opacity:1;transform:none}}
+@keyframes bannerOut{to{opacity:0;transform:translateY(-12px)}}
+
+/* ---------- LTR (English) adjustments ---------- */
+[dir=ltr] .amount{justify-content:flex-start}
+[dir=ltr] .ev-time{text-align:end}
+@media (min-width:1080px){
+  [dir=ltr] .nav a.on{background:linear-gradient(90deg,rgba(201,162,75,.16),rgba(201,162,75,.03));box-shadow:inset 3px 0 0 var(--gold)}
+}
+
+/* user content keeps its own script direction but follows the page alignment */
+html[dir=ltr] [dir=auto]{text-align:left}
+html[dir=rtl] [dir=auto]{text-align:right}
+
+.seg button svg{width:16px;height:16px;flex:none}
+
+/* keep grid children from widening the page on narrow phones */
+.stack,.task-list,.timeline,.set-list,.form,.co-groups{grid-template-columns:minmax(0,1fr)}
+.task-actions{flex-wrap:wrap}
+.cal-head{flex-wrap:wrap}
+.panel-head{flex-wrap:wrap}

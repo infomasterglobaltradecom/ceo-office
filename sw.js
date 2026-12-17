@@ -1,5 +1,5 @@
-const CACHE = 'office-v2';
-const SHELL = ['./', 'index.html', 'assets/styles.css?v=2', 'assets/app.js?v=2', 'assets/supabase.js', 'icons/favicon.svg',
+const CACHE = 'office-v3';
+const SHELL = ['./', 'index.html', 'assets/styles.css?v=3', 'assets/app.js?v=3', 'assets/supabase.js', 'icons/favicon.svg',
   'assets/fonts/plex-ar-400.woff2', 'assets/fonts/plex-ar-500.woff2', 'assets/fonts/plex-ar-600.woff2', 'assets/fonts/kufi-ar-500.woff2', 'assets/fonts/kufi-ar-700.woff2'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });

@@ -1,4 +1,4 @@
-/* المكتب التنفيذي — app */
+/* المكتب التنفيذي / Executive Office — app */
 const CONFIG = {
   url: 'https://oyqnirmxqucwvorhiyme.supabase.co',
   key: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im95cW5pcm14cXVjd3ZvcmhpeW1lIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc1MzY1NTMsImV4cCI6MjExMzExMjU1M30.4sxpXTSmOEXR8XY0sWmwvEh39rXqtibjrMF6f7nz63g',
@@ -7,6 +7,18 @@ const TZ = 'Asia/Riyadh';
 const params = new URLSearchParams(location.search);
 const DEMO = params.has('demo');
 
+/* ------------------------------------------------------------------ language */
+let LANG = (() => { try { return localStorage.getItem('lang') === 'en' ? 'en' : 'ar'; } catch (e) { return 'ar'; } })();
+const isAr = () => LANG === 'ar';
+const T = (ar, en) => (LANG === 'ar' ? ar : en);
+function applyLang() {
+  document.documentElement.lang = LANG;
+  document.documentElement.dir = isAr() ? 'rtl' : 'ltr';
+  document.title = T('المكتب التنفيذي', 'Executive Office');
+}
+applyLang();
+
+/* ------------------------------------------------------------------ icons */
 /* ------------------------------------------------------------------ icons */
 const P = {
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
@@ -48,50 +60,58 @@ const P = {
 const ic = (n, cls = '') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[n] || ''}</svg>`;
 
 const brandMark = (cls = 'brand-mark') => `<svg class="${cls}" viewBox="0 0 48 48" aria-hidden="true"><rect x="1.5" y="1.5" width="45" height="45" rx="14" fill="#1C1814" stroke="url(#bmg)" stroke-opacity=".6"/><path d="M6 36 L16.5 21.5 L21.5 27.5 L28.5 15.5 L42 36 Z" fill="url(#bmg)" opacity=".16"/><path class="ridge-front" d="M6 36 L16.5 21.5 L21.5 27.5 L28.5 15.5 L42 36" fill="none" stroke="url(#bmg)" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/><circle cx="35.5" cy="12.5" r="3" fill="url(#bmg)"/></svg>`;
+P.globe = '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>';
+P.volume = '<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/>';
+P.mute = '<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/>';
 
 /* ------------------------------------------------------------------ utils */
+class UserError extends Error {}
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const nowISO = () => new Date().toISOString();
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : 'id-' + Math.random().toString(36).slice(2));
 
+const LOC = () => (isAr() ? 'ar-SA-u-ca-gregory-nu-latn' : 'en-GB');
+const LOC_TIME = () => (isAr() ? 'ar-SA-u-nu-latn' : 'en-US');
 const dKey = (d = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
 const todayKey = () => dKey();
 const keyToDate = (k) => { const [y, m, d] = k.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d, 12)); };
 const addDays = (k, n) => { const t = keyToDate(k); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
 const diffDays = (a, b) => Math.round((keyToDate(a) - keyToDate(b)) / 864e5);
 const riyadhHour = () => Number(new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', hour12: false }).format(new Date()));
-const fmtDay = (k, opts = { weekday: 'long', day: 'numeric', month: 'long' }) => new Intl.DateTimeFormat('ar-SA-u-ca-gregory-nu-latn', { ...opts, timeZone: 'UTC' }).format(keyToDate(k));
-const fmtHijri = (d = new Date()) => new Intl.DateTimeFormat('ar-SA-u-ca-islamic-umalqura-nu-latn', { day: 'numeric', month: 'long', year: 'numeric', timeZone: TZ }).format(d);
-const fmtHijriMonth = (k) => new Intl.DateTimeFormat('ar-SA-u-ca-islamic-umalqura-nu-latn', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(keyToDate(k));
-const fmtTime = (iso) => new Intl.DateTimeFormat('ar-SA-u-nu-latn', { hour: 'numeric', minute: '2-digit', timeZone: TZ }).format(new Date(iso));
-const fmtClock = (t) => { if (!t) return ''; const [h, m] = t.split(':').map(Number); const d = new Date(Date.UTC(2000, 0, 1, h, m)); return new Intl.DateTimeFormat('ar-SA-u-nu-latn', { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' }).format(d); };
+const fmtDay = (k, opts = { weekday: 'long', day: 'numeric', month: 'long' }) => new Intl.DateTimeFormat(LOC(), { ...opts, timeZone: 'UTC' }).format(keyToDate(k));
+const fmtHijri = (d = new Date()) => new Intl.DateTimeFormat(isAr() ? 'ar-SA-u-ca-islamic-umalqura-nu-latn' : 'en-u-ca-islamic-umalqura', { day: 'numeric', month: 'long', year: 'numeric', timeZone: TZ }).format(d);
+const fmtHijriMonth = (k) => new Intl.DateTimeFormat(isAr() ? 'ar-SA-u-ca-islamic-umalqura-nu-latn' : 'en-u-ca-islamic-umalqura', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(keyToDate(k));
+const fmtTime = (iso) => new Intl.DateTimeFormat(LOC_TIME(), { hour: 'numeric', minute: '2-digit', timeZone: TZ }).format(new Date(iso));
+const fmtClock = (t) => { if (!t) return ''; const [h, m] = t.split(':').map(Number); return new Intl.DateTimeFormat(LOC_TIME(), { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' }).format(new Date(Date.UTC(2000, 0, 1, h, m))); };
 const timeOf = (iso) => new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(iso));
 const fmtNum = (n) => new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(n);
-const rtf = new Intl.RelativeTimeFormat('ar-u-nu-latn', { numeric: 'auto' });
 function relTime(iso) {
+  const rtf = new Intl.RelativeTimeFormat(isAr() ? 'ar-u-nu-latn' : 'en', { numeric: 'auto' });
   const s = (new Date(iso) - Date.now()) / 1000; const a = Math.abs(s);
-  if (a < 50) return 'الآن';
+  if (a < 50) return T('الآن', 'just now');
   if (a < 3600) return rtf.format(Math.round(s / 60), 'minute');
   if (a < 86400) return rtf.format(Math.round(s / 3600), 'hour');
   return rtf.format(Math.round(s / 86400), 'day');
 }
-function plural(n, f) { // f: [zero, one, two, few, many]
+function plural(n, f) { // Arabic forms: [zero, one, two, few, many]
   if (n === 0) return f[0];
   if (n === 1) return f[1];
   if (n === 2) return f[2];
   const m = n % 100;
   return `${n} ${m >= 3 && m <= 10 ? f[3] : f[4]}`;
 }
-const joinAr = (arr) => arr.length <= 1 ? arr.join('') : arr.slice(0, -1).join('، ') + ' و' + arr[arr.length - 1];
+// N(n, arabicForms, [enZero, enOne, enMany])
+const N = (n, ar, en) => (isAr() ? plural(n, ar) : n === 0 ? en[0] : n === 1 ? en[1] : `${n} ${en[2]}`);
+const joinList = (arr) => arr.length <= 1 ? arr.join('') : isAr() ? arr.slice(0, -1).join('، ') + ' و' + arr[arr.length - 1] : arr.slice(0, -1).join(', ') + ' and ' + arr[arr.length - 1];
 function dueLabel(t) {
-  if (!t.due_date) return { text: 'بدون موعد', cls: 'dim' };
+  if (!t.due_date) return { text: T('بدون موعد', 'No due date'), cls: 'dim' };
   const d = diffDays(t.due_date, todayKey());
   const time = t.due_time ? ' ' + fmtClock(t.due_time) : '';
   if (t.status === 'done') return { text: fmtDay(t.due_date, { day: 'numeric', month: 'long' }), cls: '' };
-  if (d < 0) return { text: d === -1 ? 'متأخرة منذ أمس' : 'متأخرة ' + plural(-d, ['', 'يوماً', 'يومين', 'أيام', 'يوماً']), cls: 'late' };
-  if (d === 0) return { text: 'اليوم' + time, cls: 'soon' };
-  if (d === 1) return { text: 'غداً' + time, cls: '' };
+  if (d < 0) return { text: d === -1 ? T('متأخرة منذ أمس', 'Overdue since yesterday') : T('متأخرة ', 'Overdue ') + N(-d, ['', 'يوماً', 'يومين', 'أيام', 'يوماً'], ['', '1 day', 'days']), cls: 'late' };
+  if (d === 0) return { text: T('اليوم', 'Today') + time, cls: 'soon' };
+  if (d === 1) return { text: T('غداً', 'Tomorrow') + time, cls: '' };
   if (d < 7) return { text: fmtDay(t.due_date, { weekday: 'long' }) + time, cls: '' };
   return { text: fmtDay(t.due_date, { day: 'numeric', month: 'long' }), cls: '' };
 }
@@ -99,24 +119,30 @@ function hash(str) { let h = 2166136261; for (const c of str) { h ^= c.charCodeA
 
 /* ------------------------------------------------------------------ state */
 const S = {
-  user: null, profile: null, profiles: [],
+  user: null, profile: null, profiles: [], invite: null,
   companies: [], tasks: [], events: [], reports: [], approvals: [], notifications: [],
   ui: {
     filter: { company: 'all', status: 'open', owner: null, q: '' },
     todayScope: null, apprTab: 'pending',
     calMonth: todayKey().slice(0, 7), calSel: todayKey(),
-    animatedRidge: false, notifOpen: false,
+    animatedRidge: false, notifOpen: false, authMode: 'login',
   },
 };
 const isCEO = () => S.profile?.role === 'ceo';
 const co = (id) => S.companies.find((c) => c.id === id);
 const coColor = (id) => co(id)?.color || '#C9A24B';
-const coName = (id, short = true) => { const c = co(id); return c ? (short ? c.short || c.name : c.name) : 'عام'; };
-const firstName = (p) => { const n = (p?.full_name || '').trim(); if (!n) return isCEO() ? 'المدير' : ''; const parts = n.split(/\s+/); return parts[0].endsWith('.') && parts[1] ? parts[0] + ' ' + parts[1] : parts[0]; };
+const coLabel = (c, short = true) => {
+  if (!c) return T('عام', 'General');
+  if (isAr()) return short ? c.short || c.name : c.name;
+  return short ? c.short_en || c.name_en || c.short || c.name : c.name_en || c.name;
+};
+const coName = (id, short = true) => coLabel(co(id), short);
+const displayName = (p) => (p ? (isAr() ? p.full_name : p.name_en || p.full_name) || '' : '');
+const firstName = (p) => { const n = displayName(p).trim(); if (!n) return ''; const parts = n.split(/\s+/); return parts[0].endsWith('.') && parts[1] ? parts[0] + ' ' + parts[1] : parts[0]; };
 const eaProfile = () => S.profiles.find((p) => p.role === 'ea');
 const isOpen = (t) => t.status !== 'done';
 const mineRole = () => (isCEO() ? 'ceo' : 'ea');
-const ownerTag = (t) => (t.owner === 'ea' ? `<span class="owner-tag">${isCEO() ? 'عند المديرة' : 'مهمتي'}</span>` : '');
+const ownerTag = (t) => (t.owner === 'ea' ? `<span class="owner-tag">${isCEO() ? T('عند المديرة', 'With assistant') : T('مهمتي', 'Mine')}</span>` : '');
 function upsert(list, row) { const i = list.findIndex((x) => x.id === row.id); if (i >= 0) list[i] = { ...list[i], ...row }; else list.push(row); }
 const PRI = { urgent: 0, high: 1, normal: 2, low: 3 };
 function sortTasks(a, b) {
@@ -126,6 +152,59 @@ function sortTasks(a, b) {
   if (ad !== bd) return ad < bd ? -1 : 1;
   if (PRI[a.priority] !== PRI[b.priority]) return PRI[a.priority] - PRI[b.priority];
   return (a.due_time || '99') < (b.due_time || '99') ? -1 : 1;
+}
+
+/* ------------------------------------------------------------------ sound */
+const Sound = {
+  ctx: null, pending: false,
+  enabled() { try { return localStorage.getItem('sound') !== 'off'; } catch (e) { return true; } },
+  setEnabled(on) { try { localStorage.setItem('sound', on ? 'on' : 'off'); } catch (e) { /* ignore */ } },
+  ensure() { if (!this.ctx) { const AC = window.AudioContext || window.webkitAudioContext; if (AC) this.ctx = new AC(); } return this.ctx; },
+  unlock() {
+    const c = this.ensure(); if (!c) return;
+    if (c.state === 'suspended') c.resume().catch(() => {});
+    if (this.pending) setTimeout(() => { if (c.state === 'running' && this.pending) { this.pending = false; this.chime(); } }, 60);
+  },
+  play(force = false) {
+    if (!force && !this.enabled()) return;
+    const c = this.ensure(); if (!c) return;
+    if (c.state === 'running') return this.chime();
+    c.resume().catch(() => {});
+    setTimeout(() => { if (c.state === 'running') this.chime(); else this.pending = true; }, 120);
+  },
+  chime() {
+    // soft three-note bell: C5 – E5 – G5, gentle attack and long fade
+    const c = this.ctx, t0 = c.currentTime + 0.03;
+    const master = c.createGain(); master.gain.value = 0.14;
+    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2600;
+    master.connect(lp); lp.connect(c.destination);
+    [[523.25, 0], [659.25, 0.16], [783.99, 0.32]].forEach(([f, d]) => {
+      const s = t0 + d;
+      const g = c.createGain(); g.connect(master);
+      g.gain.setValueAtTime(0.0001, s);
+      g.gain.exponentialRampToValueAtTime(0.85, s + 0.025);
+      g.gain.exponentialRampToValueAtTime(0.0001, s + 2.2);
+      const o = c.createOscillator(); o.type = 'sine'; o.frequency.value = f; o.connect(g);
+      const g2 = c.createGain(); g2.gain.value = 0.16; g2.connect(g);
+      const o2 = c.createOscillator(); o2.type = 'sine'; o2.frequency.value = f * 2.005; o2.connect(g2);
+      o.start(s); o2.start(s); o.stop(s + 2.3); o2.stop(s + 2.3);
+    });
+  },
+};
+['pointerdown', 'keydown', 'touchend'].forEach((ev) => window.addEventListener(ev, () => Sound.unlock(), { passive: true }));
+
+const chimedKey = () => 'chimed:' + (S.profile?.id || 'x');
+function chimedSet() { try { return new Set(JSON.parse(localStorage.getItem(chimedKey()) || '[]')); } catch (e) { return new Set(); } }
+function markChimed(ids) { const s = chimedSet(); ids.forEach((i) => s.add(String(i))); try { localStorage.setItem(chimedKey(), JSON.stringify([...s].slice(-400))); } catch (e) { /* ignore */ } }
+// Alerts once per notification: one sound + one banner, never repeated
+function alertNew(list, { summary = false } = {}) {
+  const seen = chimedSet();
+  const fresh = list.filter((n) => !n.read_at && !seen.has(String(n.id)));
+  if (!fresh.length) return;
+  markChimed(fresh.map((n) => n.id));
+  Sound.play();
+  if (summary && fresh.length > 1) banner({ title: T('لديك تنبيهات جديدة', 'New alerts'), body: N(fresh.length, ['', 'تنبيه واحد', 'تنبيهان', 'تنبيهات', 'تنبيهاً'], ['', '1 alert', 'alerts']) + T(' منذ آخر زيارة', ' since your last visit'), kind: 'summary' });
+  else fresh.slice(0, 3).forEach((n) => banner(n));
 }
 
 /* ------------------------------------------------------------------ data layer */
@@ -139,7 +218,7 @@ function sbApi() {
       const since = addDays(todayKey(), -120);
       const [me, profiles, companies, tasks, events, reports, approvals, notifications] = await Promise.all([
         sb.from('profiles').select('*').eq('id', S.user.id).maybeSingle(),
-        sb.from('profiles').select('id,role,full_name,email'),
+        sb.from('profiles').select('id,role,full_name,name_en,email'),
         sb.from('companies').select('*').order('sort'),
         sb.from('tasks').select('*').or(`status.neq.done,done_at.gte.${since}`).limit(2000),
         sb.from('events').select('*').gte('starts_at', since).order('starts_at').limit(2000),
@@ -178,13 +257,13 @@ function demoApi() {
 
 function demoSeed() {
   const T = todayKey();
-  const ceo = { id: 'u-ceo', role: 'ceo', full_name: 'المدير التنفيذي', email: 'ceo@example.com' };
-  const ea = { id: 'u-ea', role: 'ea', full_name: 'المديرة التنفيذية', email: 'ea@example.com' };
+  const ceo = { id: 'u-ceo', role: 'ceo', full_name: 'المدير التنفيذي', name_en: 'Dr. CEO', email: 'ceo@example.com' };
+  const ea = { id: 'u-ea', role: 'ea', full_name: 'المديرة التنفيذية', name_en: 'Executive Assistant', email: 'ea@example.com' };
   const C = [
-    ['فندق جبال سبعة', 'جبال سبعة', '#D4AF37'], ['أثر وحجر للتعدين', 'أثر وحجر', '#E8A87C'], ['ماستر جلوبال تريد', 'ماستر جلوبال', '#60A5FA'],
-    ['سمارت تالنت', 'سمارت تالنت', '#A78BFA'], ['سبيدي فليت', 'سبيدي فليت', '#34D399'], ['أبدا للابتعاث', 'أبدا', '#F472B6'],
-    ['منصة التداول', 'البوت', '#2DD4BF'], ['الأبحاث الأكاديمية', 'الأبحاث', '#FBBF24'], ['شخصي وعائلي', 'شخصي', '#F87171'],
-  ].map(([name, short, color], i) => ({ id: 'c' + i, name, short, color, sort: (i + 1) * 10, archived: false }));
+    ['فندق جبال سبعة', 'جبال سبعة', '#D4AF37', 'Seven Mountains Hotel', 'Seven Mountains'], ['أثر وحجر للتعدين', 'أثر وحجر', '#E8A87C', 'Athar wa Hajar Mining', 'Athar wa Hajar'], ['ماستر جلوبال تريد', 'ماستر جلوبال', '#60A5FA', 'Master Global Trade', 'Master Global'],
+    ['سمارت تالنت', 'سمارت تالنت', '#A78BFA', 'Smart Talent', 'Smart Talent'], ['سبيدي فليت', 'سبيدي فليت', '#34D399', 'Speedy Fleet', 'Speedy Fleet'], ['أبدا للابتعاث', 'أبدا', '#F472B6', 'ABDA Study Abroad', 'ABDA'],
+    ['منصة التداول', 'البوت', '#2DD4BF', 'Trading Platform', 'The Bot'], ['الأبحاث الأكاديمية', 'الأبحاث', '#FBBF24', 'Academic Research', 'Research'], ['شخصي وعائلي', 'شخصي', '#F87171', 'Personal & Family', 'Personal'],
+  ].map(([name, short, color, name_en, short_en], i) => ({ id: 'c' + i, name, short, color, name_en, short_en, sort: (i + 1) * 10, archived: false }));
   const t = (c, title, due, o = {}) => ({ id: uid(), company_id: 'c' + c, title, details: o.details || null, priority: o.p || 'normal', status: o.s || 'todo', owner: o.owner || 'ceo', due_date: due === null ? null : addDays(T, due), due_time: o.time || null, postpone_count: o.pc || 0, started_at: o.s === 'doing' ? nowISO() : null, done_at: o.done != null ? new Date(Date.now() - o.done * 864e5).toISOString() : null, created_by: 'u-ea', created_at: nowISO(), updated_at: nowISO() });
   const tasks = [
     t(0, 'اعتماد أسعار موسم الربيع على قنوات الحجز', -2, { p: 'urgent', pc: 1, details: 'الأسعار المقترحة مرفقة من مدير الإيرادات، تحتاج اعتماداً قبل فتح الحجز.' }),
@@ -235,8 +314,8 @@ function demoSeed() {
   return { profiles: [ceo, ea], companies: C, tasks, events, approvals, reports, notifications };
 }
 
-const API = DEMO ? demoApi() : null;
-let api = API;
+
+let api = DEMO ? demoApi() : null;
 
 async function loadData() {
   const d = await api.loadAll();
@@ -259,15 +338,15 @@ function subscribe() {
     }));
   channel.on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications', filter: `recipient=eq.${S.profile.id}` }, (p) => {
     if (!S.notifications.some((n) => n.id === p.new.id)) S.notifications.unshift(p.new);
-    toast(`${p.new.title}: ${p.new.body || ''}`, { icon: 'bell' });
+    alertNew([p.new]);
     softRender();
   });
   channel.subscribe();
 }
 let rt = null;
+const softRender = () => { clearTimeout(rt); rt = setTimeout(render, 120); };
 let lastNarrow = window.innerWidth < 760;
 window.addEventListener('resize', () => { const n = window.innerWidth < 760; if (n !== lastNarrow) { lastNarrow = n; softRender(); } });
-const softRender = () => { clearTimeout(rt); rt = setTimeout(render, 120); };
 
 /* ------------------------------------------------------------------ backdrop */
 function drawBackdrop() {
@@ -309,7 +388,8 @@ function ridgeHTML(stats) {
   const max = Math.max(4, ...comps.map((c) => stats[c.id]?.open || 0));
   const peaks = comps.map((c, i) => {
     const open = stats[c.id]?.open || 0;
-    const x = W - step * (i + 0.5) + (hash(c.id) - 0.5) * step * 0.18;
+    const pos = step * (i + 0.5);
+    const x = (isAr() ? W - pos : pos) + (hash(c.id) - 0.5) * step * 0.18;
     const y = base - (hMin + (open / max) * hRange) - hash(c.id + 'y') * 10;
     return { c, x, y, open, late: stats[c.id]?.late || 0, i };
   }).sort((a, b) => a.x - b.x);
@@ -348,30 +428,30 @@ function ridgeHTML(stats) {
     <path class="ridge-fill" d="${close(front)}" fill="url(#rgFill)"/>
     <path class="ridge-front" d="${front}" fill="none" stroke="url(#rgStroke)" stroke-width="2.2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
   </svg>`;
-  const labels = peaks.map((p) => `<button class="peak-label" data-act="peak" data-id="${p.c.id}" style="right:${((W - p.x) / W) * 100}%;top:${((p.y - 6) / H) * 100}%;--i:${p.i}" aria-label="${esc(p.c.name)}: ${p.open}">
-      ${p.late ? '<i></i>' : ''}<b class="${p.open ? '' : 'zero'}">${p.open}</b><small>${esc(p.c.short || p.c.name)}</small></button>`).join('');
-  return `<div class="ridge-wrap"><div class="sun" style="position:absolute;width:180px;height:180px;left:18%;bottom:22px;border-radius:50%;background:radial-gradient(circle,rgba(235,203,126,.32),rgba(201,162,75,.08) 45%,transparent 70%);pointer-events:none"></div>${svg}${labels}</div>`;
+  const labels = peaks.map((p) => `<button class="peak-label" data-act="peak" data-id="${p.c.id}" style="right:${((W - p.x) / W) * 100}%;top:${((p.y - 6) / H) * 100}%;--i:${p.i}" aria-label="${esc(coLabel(p.c, false))}: ${p.open}">
+      ${p.late ? '<i></i>' : ''}<b class="${p.open ? '' : 'zero'}">${p.open}</b><small>${esc(coLabel(p.c))}</small></button>`).join('');
+  return `<div class="ridge-wrap"><div class="sun" style="${isAr() ? 'left' : 'right'}:18%"></div>${svg}${labels}</div>`;
 }
 
 /* ------------------------------------------------------------------ derived */
 function scopeTasks(scope) { return S.tasks.filter((t) => (scope === 'all' ? true : t.owner === mineRole())); }
 function computeToday(scope) {
-  const T = todayKey();
+  const Tk = todayKey();
   const list = scopeTasks(scope).filter(isOpen);
-  const overdue = list.filter((t) => t.due_date && t.due_date < T).sort(sortTasks);
-  const today = list.filter((t) => t.due_date === T).sort(sortTasks);
-  const soon = list.filter((t) => t.due_date && t.due_date > T && t.due_date <= addDays(T, 3)).sort(sortTasks);
-  const doneToday = S.tasks.filter((t) => t.status === 'done' && t.done_at && dKey(new Date(t.done_at)) === T);
-  const events = S.events.filter((e) => dKey(new Date(e.starts_at)) === T).sort((a, b) => (a.starts_at < b.starts_at ? -1 : 1));
+  const overdue = list.filter((t) => t.due_date && t.due_date < Tk).sort(sortTasks);
+  const today = list.filter((t) => t.due_date === Tk).sort(sortTasks);
+  const soon = list.filter((t) => t.due_date && t.due_date > Tk && t.due_date <= addDays(Tk, 3)).sort(sortTasks);
+  const doneToday = S.tasks.filter((t) => t.status === 'done' && t.done_at && dKey(new Date(t.done_at)) === Tk);
+  const events = S.events.filter((e) => dKey(new Date(e.starts_at)) === Tk).sort((a, b) => (a.starts_at < b.starts_at ? -1 : 1));
   const pending = S.approvals.filter((a) => a.status === 'pending').sort((a, b) => (a.urgency === b.urgency ? (a.created_at < b.created_at ? 1 : -1) : a.urgency === 'urgent' ? -1 : 1));
   return { overdue, today, soon, doneToday, events, pending };
 }
 function companyStats() {
-  const T = todayKey(), st = {};
+  const Tk = todayKey(), st = {};
   for (const t of S.tasks) {
     if (!t.company_id || !isOpen(t)) continue;
     const s = (st[t.company_id] ||= { open: 0, late: 0 });
-    s.open++; if (t.due_date && t.due_date < T) s.late++;
+    s.open++; if (t.due_date && t.due_date < Tk) s.late++;
   }
   return st;
 }
@@ -380,17 +460,17 @@ const reportToday = () => S.reports.find((r) => r.report_date === todayKey());
 const unreadNotifs = () => S.notifications.filter((n) => !n.read_at).length;
 
 /* ------------------------------------------------------------------ shell */
-const ROUTES = [
-  { id: 'today', label: 'اليوم', icon: 'sun' },
-  { id: 'tasks', label: 'المهام', icon: 'list' },
-  { id: 'calendar', label: 'التقويم', icon: 'cal' },
-  { id: 'approvals', label: 'الموافقات', icon: 'stamp' },
-  { id: 'reports', label: 'التقارير', icon: 'doc' },
+const ROUTES = () => [
+  { id: 'today', label: T('اليوم', 'Today'), icon: 'sun' },
+  { id: 'tasks', label: T('المهام', 'Tasks'), icon: 'list' },
+  { id: 'calendar', label: T('التقويم', 'Calendar'), icon: 'cal' },
+  { id: 'approvals', label: T('الموافقات', 'Approvals'), icon: 'stamp' },
+  { id: 'reports', label: T('التقارير', 'Reports'), icon: 'doc' },
 ];
 function route() {
   const h = location.hash.startsWith('#/') ? location.hash.slice(2) : 'today';
   const [id, q] = h.split('?');
-  return { id: ROUTES.some((r) => r.id === id) || id === 'settings' ? id : 'today', q: new URLSearchParams(q || '') };
+  return { id: ROUTES().some((r) => r.id === id) || id === 'settings' ? id : 'today', q: new URLSearchParams(q || '') };
 }
 function navCounts() {
   const d = computeToday('mine');
@@ -403,34 +483,38 @@ function navCounts() {
     reports: isCEO() ? { n: unreadReports(), hot: unreadReports() > 0 } : { n: reportToday() ? 0 : 1, hot: false },
   };
 }
+const brandText = () => `<div class="brand-text"><b>${T('المكتب التنفيذي', 'Executive Office')}</b><span>Master Global</span></div>`;
+const langBtn = () => `<button class="lang-btn" data-act="lang" aria-label="${T('English', 'العربية')}" title="${T('English', 'العربية')}">${isAr() ? 'EN' : 'ع'}</button>`;
 function shellHTML(r, body) {
   const nc = navCounts();
   const me = S.profile;
-  const initial = (firstName(me).replace(/^د\.\s*/, '') || '؟').charAt(0);
+  const initial = (firstName(me).replace(/^(د\.|Dr\.)\s*/, '') || '?').charAt(0);
   const un = unreadNotifs();
+  const role = isCEO() ? T('الرئيس التنفيذي', 'Chief Executive') : T('المديرة التنفيذية', 'Executive Assistant');
   return `<div class="shell">
     <aside class="sidebar">
-      <div class="brand">${brandMark()}<div class="brand-text"><b>المكتب التنفيذي</b><span>Master Global</span></div></div>
-      <nav class="nav">${ROUTES.map((x) => `<a href="#/${x.id}" class="${r.id === x.id ? 'on' : ''}">${ic(x.icon)}<span>${x.label}</span>${nc[x.id].n ? `<span class="count ${nc[x.id].hot ? 'hot' : ''}">${nc[x.id].n}</span>` : ''}</a>`).join('')}</nav>
+      <div class="brand">${brandMark()}${brandText()}</div>
+      <nav class="nav">${ROUTES().map((x) => `<a href="#/${x.id}" class="${r.id === x.id ? 'on' : ''}">${ic(x.icon)}<span>${x.label}</span>${nc[x.id].n ? `<span class="count ${nc[x.id].hot ? 'hot' : ''}">${nc[x.id].n}</span>` : ''}</a>`).join('')}</nav>
       <div class="side-foot">
-        <nav class="nav"><a href="#/settings" class="${r.id === 'settings' ? 'on' : ''}">${ic('gear')}<span>الإعدادات</span></a></nav>
-        <div class="me"><span class="avatar">${esc(initial)}</span><div><b>${esc(me.full_name || me.email)}</b><span>${isCEO() ? 'الرئيس التنفيذي' : 'المديرة التنفيذية'}</span></div></div>
+        <nav class="nav"><a href="#/settings" class="${r.id === 'settings' ? 'on' : ''}">${ic('gear')}<span>${T('الإعدادات', 'Settings')}</span></a></nav>
+        <div class="me"><span class="avatar">${esc(initial)}</span><div><b>${esc(displayName(me) || me.email)}</b><span>${role}</span></div></div>
       </div>
     </aside>
     <main class="main">
       <header class="topbar">
-        <div class="brand">${brandMark()}<div class="brand-text"><b>المكتب التنفيذي</b><span>Master Global</span></div></div>
+        <div class="brand">${brandMark()}${brandText()}</div>
         <div class="top-actions">
-          ${DEMO ? `<a class="btn btn-ghost btn-sm" href="?demo=${isCEO() ? 'ea' : 'ceo'}">عرض ${isCEO() ? 'المديرة' : 'المدير'}</a>` : ''}
-          <button class="btn btn-gold btn-sm top-add" data-act="quick-add">${ic('plus')}إضافة</button>
-          <button class="icon-btn" data-act="notif-toggle" aria-label="التنبيهات">${ic('bell')}${un ? `<span class="badge">${un}</span>` : ''}</button>
-          <a class="icon-btn" href="#/settings" aria-label="الإعدادات"><span class="avatar">${esc(initial)}</span></a>
+          ${DEMO ? `<a class="btn btn-ghost btn-sm" href="?demo=${isCEO() ? 'ea' : 'ceo'}">${isCEO() ? T('عرض المديرة', 'Assistant view') : T('عرض المدير', 'CEO view')}</a>` : ''}
+          <button class="btn btn-gold btn-sm top-add" data-act="quick-add">${ic('plus')}${T('إضافة', 'Add')}</button>
+          ${langBtn()}
+          <button class="icon-btn" data-act="notif-toggle" aria-label="${T('التنبيهات', 'Alerts')}">${ic('bell')}${un ? `<span class="badge">${un}</span>` : ''}</button>
+          <a class="icon-btn" href="#/settings" aria-label="${T('الإعدادات', 'Settings')}"><span class="avatar">${esc(initial)}</span></a>
         </div>
       </header>
       <div id="view">${body}</div>
     </main>
-    <nav class="tabbar">${ROUTES.map((x) => `<a href="#/${x.id}" class="tab ${r.id === x.id ? 'on' : ''}">${ic(x.icon)}<span>${x.label}</span>${nc[x.id].hot ? '<i class="dot"></i>' : ''}</a>`).join('')}</nav>
-    <button class="fab" data-act="quick-add" aria-label="إضافة">${ic('plus')}</button>
+    <nav class="tabbar">${ROUTES().map((x) => `<a href="#/${x.id}" class="tab ${r.id === x.id ? 'on' : ''}">${ic(x.icon)}<span>${x.label}</span>${nc[x.id].hot ? '<i class="dot"></i>' : ''}</a>`).join('')}</nav>
+    <button class="fab" data-act="quick-add" aria-label="${T('إضافة', 'Add')}">${ic('plus')}</button>
   </div>`;
 }
 
@@ -449,97 +533,99 @@ function render() {
 /* ------------------------------------------------------------------ components */
 function taskHTML(t, { actions = true } = {}) {
   const due = dueLabel(t);
-  const c = co(t.company_id);
   const doing = t.status === 'doing';
   return `<article class="task ${doing ? 'is-doing' : ''} ${t.status === 'done' ? 'is-done' : ''}" style="--c:${esc(coColor(t.company_id))}">
     <div class="task-row">
-      <button class="check" data-act="${t.status === 'done' ? 'task-reopen' : 'task-done'}" data-id="${t.id}" aria-label="${t.status === 'done' ? 'إعادة فتح' : 'تم'}">${ic('check')}</button>
+      <button class="check" data-act="${t.status === 'done' ? 'task-reopen' : 'task-done'}" data-id="${t.id}" aria-label="${t.status === 'done' ? T('إعادة فتح', 'Reopen') : T('تم', 'Done')}">${ic('check')}</button>
       <div class="task-body" data-act="task-open" data-id="${t.id}">
-        <h4>${esc(t.title)}</h4>
+        <h4 dir="auto">${esc(t.title)}</h4>
         <div class="meta">
-          <span class="co" style="--c:${esc(coColor(t.company_id))}"><span class="cdot"></span>${esc(c ? c.short || c.name : 'عام')}</span>
+          <span class="co" style="--c:${esc(coColor(t.company_id))}"><span class="cdot"></span>${esc(coName(t.company_id))}</span>
           <span class="${due.cls}">${ic('clock')}${esc(due.text)}</span>
-          ${doing ? '<span class="doing-pill">قيد التنفيذ</span>' : ''}
-          ${t.status === 'waiting' ? '<span class="owner-tag">بانتظار طرف آخر</span>' : ''}
+          ${doing ? `<span class="doing-pill">${T('قيد التنفيذ', 'In progress')}</span>` : ''}
+          ${t.status === 'waiting' ? `<span class="owner-tag">${T('بانتظار طرف آخر', 'Waiting on others')}</span>` : ''}
           ${ownerTag(t)}
-          ${t.postpone_count >= 2 && isOpen(t) ? `<span class="post-note">أُجّلت ${plural(t.postpone_count, ['', 'مرة', 'مرتين', 'مرات', 'مرة'])}</span>` : ''}
+          ${t.postpone_count >= 2 && isOpen(t) ? `<span class="post-note">${T('أُجّلت ', 'Postponed ')}${N(t.postpone_count, ['', 'مرة', 'مرتين', 'مرات', 'مرة'], ['', 'once', 'times'])}</span>` : ''}
         </div>
       </div>
-      ${t.priority === 'urgent' ? '<span class="prio prio-urgent">عاجل</span>' : t.priority === 'high' ? '<span class="prio prio-high">مهم</span>' : ''}
+      ${t.priority === 'urgent' ? `<span class="prio prio-urgent">${T('عاجل', 'Urgent')}</span>` : t.priority === 'high' ? `<span class="prio prio-high">${T('مهم', 'High')}</span>` : ''}
     </div>
     ${actions && isOpen(t) ? `<div class="task-actions">
-      <button class="act act-done" data-act="task-done" data-id="${t.id}">${ic('check')}تم</button>
-      <button class="act" data-act="task-tomorrow" data-id="${t.id}">${ic('moon')}للغد</button>
-      ${doing ? '' : `<button class="act act-start" data-act="task-start" data-id="${t.id}">${ic('play')}نبدأ الآن</button>`}
+      <button class="act act-done" data-act="task-done" data-id="${t.id}">${ic('check')}${T('تم', 'Done')}</button>
+      <button class="act" data-act="task-tomorrow" data-id="${t.id}">${ic('moon')}${T('للغد', 'Tomorrow')}</button>
+      ${doing ? '' : `<button class="act act-start" data-act="task-start" data-id="${t.id}">${ic('play')}${T('نبدأ الآن', 'Start now')}</button>`}
     </div>` : ''}
   </article>`;
 }
-function emptyHTML(text, btn) {
-  return `<div class="empty">${ic('spark')}<div>${text}</div>${btn || ''}</div>`;
-}
-const CUR = { SAR: 'ر.س', AED: 'د.إ', USD: '$', EGP: 'ج.م' };
-const ST = { pending: ['st-pending', 'بانتظار القرار'], approved: ['st-approved', 'تمت الموافقة'], rejected: ['st-rejected', 'مرفوض'], info: ['st-info', 'مطلوب توضيح'] };
+const emptyHTML = (text, btn) => `<div class="empty">${ic('spark')}<div>${text}</div>${btn || ''}</div>`;
+const CUR = () => ({ SAR: T('ر.س', 'SAR'), AED: T('د.إ', 'AED'), USD: '$', EGP: T('ج.م', 'EGP') });
+const ST = () => ({ pending: ['st-pending', T('بانتظار القرار', 'Awaiting decision')], approved: ['st-approved', T('تمت الموافقة', 'Approved')], rejected: ['st-rejected', T('مرفوض', 'Rejected')], info: ['st-info', T('مطلوب توضيح', 'Needs info')] });
 function approvalHTML(a) {
-  const st = ST[a.status];
+  const st = ST()[a.status];
   const decide = isCEO() && (a.status === 'pending' || a.status === 'info');
   return `<article class="appr ${a.urgency === 'urgent' && a.status === 'pending' ? 'urgent' : ''}">
     <div class="appr-top"><span class="co-tag" style="--c:${esc(coColor(a.company_id))}"><span class="cdot"></span>${esc(coName(a.company_id))}</span>
-      <span>${a.urgency === 'urgent' && a.status === 'pending' ? '<span class="urgent-flag">عاجل</span> ' : ''}${relTime(a.created_at)}</span></div>
-    <h4>${esc(a.title)}</h4>
-    ${a.details ? `<p>${esc(a.details)}</p>` : ''}
-    ${a.amount != null ? `<div class="amount"><span>${fmtNum(a.amount)}</span><small>${esc(CUR[a.currency] || a.currency || '')}</small></div>` : ''}
-    ${a.ceo_note ? `<div class="appr-note"><span class="dim">ملاحظة المدير: </span>${esc(a.ceo_note)}</div>` : ''}
+      <span>${a.urgency === 'urgent' && a.status === 'pending' ? `<span class="urgent-flag">${T('عاجل', 'Urgent')}</span> ` : ''}${relTime(a.created_at)}</span></div>
+    <h4 dir="auto">${esc(a.title)}</h4>
+    ${a.details ? `<p dir="auto">${esc(a.details)}</p>` : ''}
+    ${a.amount != null ? `<div class="amount"><span>${fmtNum(a.amount)}</span><small>${esc(CUR()[a.currency] || a.currency || '')}</small></div>` : ''}
+    ${a.ceo_note ? `<div class="appr-note"><span class="dim">${T('ملاحظة المدير: ', 'CEO note: ')}</span><span dir="auto">${esc(a.ceo_note)}</span></div>` : ''}
     ${decide ? `<div class="appr-actions">
-        <button class="btn btn-gold" data-act="appr-decide" data-v="approved" data-id="${a.id}">${ic('check')}موافقة</button>
-        <button class="btn btn-danger" data-act="appr-decide" data-v="rejected" data-id="${a.id}">رفض</button>
-        <button class="btn btn-ghost" data-act="appr-decide" data-v="info" data-id="${a.id}">استفسار</button>
-      </div>` : `<div style="margin-top:12px;display:flex;justify-content:space-between;align-items:center"><span class="status-chip ${st[0]}">${st[1]}</span>${a.status === 'pending' && !isCEO() ? `<button class="link-btn" data-act="appr-edit" data-id="${a.id}">تعديل</button>` : ''}${a.status === 'info' && !isCEO() ? `<button class="link-btn" data-act="appr-resubmit" data-id="${a.id}">أعيدي الإرسال</button>` : ''}</div>`}
+        <button class="btn btn-gold" data-act="appr-decide" data-v="approved" data-id="${a.id}">${ic('check')}${T('موافقة', 'Approve')}</button>
+        <button class="btn btn-danger" data-act="appr-decide" data-v="rejected" data-id="${a.id}">${T('رفض', 'Reject')}</button>
+        <button class="btn btn-ghost" data-act="appr-decide" data-v="info" data-id="${a.id}">${T('استفسار', 'Ask')}</button>
+      </div>` : `<div style="margin-top:12px;display:flex;justify-content:space-between;align-items:center"><span class="status-chip ${st[0]}">${st[1]}</span>${a.status === 'pending' && !isCEO() ? `<button class="link-btn" data-act="appr-edit" data-id="${a.id}">${T('تعديل', 'Edit')}</button>` : ''}${a.status === 'info' && !isCEO() ? `<button class="link-btn" data-act="appr-resubmit" data-id="${a.id}">${T('أعيدي الإرسال', 'Resubmit')}</button>` : ''}</div>`}
   </article>`;
 }
-const KIND = { meeting: ['users', 'اجتماع'], call: ['phone', 'مكالمة'], travel: ['plane', 'سفر'], deadline: ['flag', 'موعد نهائي'], personal: ['heart', 'شخصي'] };
+const KIND = () => ({ meeting: ['users', T('اجتماع', 'Meeting')], call: ['phone', T('مكالمة', 'Call')], travel: ['plane', T('سفر', 'Travel')], deadline: ['flag', T('موعد نهائي', 'Deadline')], personal: ['heart', T('شخصي', 'Personal')] });
 function eventHTML(e) {
   const now = Date.now(), s = new Date(e.starts_at).getTime(), en = e.ends_at ? new Date(e.ends_at).getTime() : s + 36e5;
   const state = en < now ? 'past' : s <= now ? 'now' : '';
+  const k = KIND()[e.kind];
   return `<div class="ev ${state}" data-act="ev-open" data-id="${e.id}">
     <div class="ev-time">${fmtTime(e.starts_at)}${e.ends_at ? `<small>${fmtTime(e.ends_at)}</small>` : ''}</div>
-    <div class="ev-card" style="--c:${esc(coColor(e.company_id))}"><h5>${esc(e.title)}</h5>
-      <div class="meta"><span>${ic(KIND[e.kind]?.[0] || 'cal')}${KIND[e.kind]?.[1] || ''}</span>${e.company_id ? `<span class="co" style="--c:${esc(coColor(e.company_id))}"><span class="cdot"></span>${esc(coName(e.company_id))}</span>` : ''}${e.location ? `<span>${ic('pin')}${esc(e.location)}</span>` : ''}${e.meeting_url ? `<a href="${esc(e.meeting_url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${ic('link')}رابط الاجتماع</a>` : ''}</div>
+    <div class="ev-card" style="--c:${esc(coColor(e.company_id))}"><h5 dir="auto">${esc(e.title)}</h5>
+      <div class="meta"><span>${ic(k?.[0] || 'cal')}${k?.[1] || ''}</span>${e.company_id ? `<span class="co" style="--c:${esc(coColor(e.company_id))}"><span class="cdot"></span>${esc(coName(e.company_id))}</span>` : ''}${e.location ? `<span dir="auto">${ic('pin')}${esc(e.location)}</span>` : ''}${e.meeting_url ? `<a href="${esc(e.meeting_url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${ic('link')}${T('رابط الاجتماع', 'Meeting link')}</a>` : ''}</div>
     </div></div>`;
 }
-const MOOD = { great: ['star', 'يوم ممتاز'], good: ['calm', 'يوم جيد'], busy: ['bolt', 'ضغط عمل'], blocked: ['block', 'يوجد تعطّل'] };
+const MOOD = () => ({ great: ['star', T('يوم ممتاز', 'Great day')], good: ['calm', T('يوم جيد', 'Good day')], busy: ['bolt', T('ضغط عمل', 'Busy day')], blocked: ['block', T('يوجد تعطّل', 'Blocked')] });
 function reportHTML(r, { full = true } = {}) {
-  const m = MOOD[r.mood] || MOOD.good;
-  const sec = (title, txt) => (txt && txt.trim() ? `<div class="report-sec"><h6>${title}</h6><p>${esc(txt)}</p></div>` : '');
+  const m = MOOD()[r.mood] || MOOD().good;
+  const sec = (title, txt) => (txt && txt.trim() ? `<div class="report-sec"><h6>${title}</h6><p dir="auto">${esc(txt)}</p></div>` : '');
   return `<article class="report ${!r.seen_at && isCEO() ? 'unread' : ''}">
     <div class="report-head"><h4>${!r.seen_at && isCEO() ? '<span class="new-dot"></span> ' : ''}${esc(fmtDay(r.report_date))}</h4><span class="mood">${ic(m[0])}${m[1]}</span></div>
-    ${r.summary ? `<p style="margin:0;font-size:15.5px">${esc(r.summary)}</p>` : ''}
-    ${full ? sec('ما أُنجز', r.accomplished) + sec('ما زال معلقاً', r.pending) + sec('عوائق تحتاج تدخلك', r.blockers) : ''}
-    ${!isCEO() && r.report_date === todayKey() ? `<div style="margin-top:12px"><button class="link-btn" data-act="report-edit" data-id="${r.id}">تعديل التقرير</button></div>` : ''}
+    ${r.summary ? `<p dir="auto" style="margin:0;font-size:15.5px">${esc(r.summary)}</p>` : ''}
+    ${full ? sec(T('ما أُنجز', 'Done'), r.accomplished) + sec(T('ما زال معلقاً', 'Still pending'), r.pending) + sec(T('عوائق تحتاج تدخلك', 'Blockers needing you'), r.blockers) : ''}
+    ${!isCEO() && r.report_date === todayKey() ? `<div style="margin-top:12px"><button class="link-btn" data-act="report-edit" data-id="${r.id}">${T('تعديل التقرير', 'Edit report')}</button></div>` : ''}
   </article>`;
 }
 function pulseHTML() {
-  const T = todayKey(); const days = [];
-  for (let i = 6; i >= 0; i--) days.push(addDays(T, -i));
+  const Tk = todayKey(); const days = [];
+  for (let i = 6; i >= 0; i--) days.push(addDays(Tk, -i));
   const counts = days.map((d) => S.tasks.filter((t) => t.status === 'done' && t.done_at && dKey(new Date(t.done_at)) === d).length);
   const max = Math.max(1, ...counts);
-  return `<div class="pulse-chart">${days.map((d, i) => `<div title="${counts[i]}"><span style="height:${Math.max(4, (counts[i] / max) * 40)}px;${d === T ? '' : 'opacity:.6'}"></span><small>${Number(d.slice(8))}</small></div>`).join('')}</div>
-    <p class="dim" style="margin:8px 0 0;font-size:13px">أُنجزت ${plural(counts.reduce((a, b) => a + b, 0), ['لا مهام', 'مهمة واحدة', 'مهمتان', 'مهام', 'مهمة'])} خلال آخر 7 أيام.</p>`;
+  const total = counts.reduce((a, b) => a + b, 0);
+  return `<div class="pulse-chart">${days.map((d, i) => `<div title="${counts[i]}"><span style="height:${Math.max(4, (counts[i] / max) * 40)}px;${d === Tk ? '' : 'opacity:.6'}"></span><small>${Number(d.slice(8))}</small></div>`).join('')}</div>
+    <p class="dim" style="margin:8px 0 0;font-size:13px">${T('أُنجزت ', '')}${N(total, ['لا مهام', 'مهمة واحدة', 'مهمتان', 'مهام', 'مهمة'], ['No tasks', '1 task', 'tasks'])}${T(' خلال آخر 7 أيام.', ' done in the last 7 days.')}</p>`;
 }
 
 /* ------------------------------------------------------------------ views */
 function viewToday() {
   const scope = S.ui.todayScope;
   const d = computeToday(scope);
-  const T = todayKey();
+  const Tk = todayKey();
   const hour = riyadhHour();
-  const greet = (hour < 12 ? 'صباح الخير' : 'مساء الخير') + (firstName(S.profile) ? '، ' + firstName(S.profile) : '');
+  const fn = firstName(S.profile);
+  const greet = (hour < 12 ? T('صباح الخير', 'Good morning') : T('مساء الخير', 'Good evening')) + (fn ? T('، ', ', ') + fn : '');
   const parts = [];
-  if (d.overdue.length) parts.push(`<b>${plural(d.overdue.length, ['', 'مهمة متأخرة', 'مهمتان متأخرتان', 'مهام متأخرة', 'مهمة متأخرة'])}</b>`);
-  if (d.today.length) parts.push(`<b>${plural(d.today.length, ['', 'مهمة لليوم', 'مهمتان لليوم', 'مهام لليوم', 'مهمة لليوم'])}</b>`);
-  if (d.events.length) parts.push(`<b>${plural(d.events.length, ['', 'موعد واحد', 'موعدان', 'مواعيد', 'موعداً'])}</b> في التقويم`);
-  if (d.pending.length) parts.push(isCEO() ? `<b>${plural(d.pending.length, ['', 'طلب ينتظر قرارك', 'طلبان ينتظران قرارك', 'طلبات تنتظر قرارك', 'طلباً ينتظر قرارك'])}</b>` : `<b>${plural(d.pending.length, ['', 'طلب بانتظار القرار', 'طلبان بانتظار القرار', 'طلبات بانتظار القرار', 'طلباً بانتظار القرار'])}</b>`);
-  let summary = parts.length ? `لديك ${joinAr(parts)}.` : 'لا شيء متأخر ولا مستحق اليوم. يوم هادئ.';
-  if (!isCEO() && !reportToday()) summary += ' ولم يُرفع تقرير اليوم بعد.';
+  if (d.overdue.length) parts.push(`<b>${N(d.overdue.length, ['', 'مهمة متأخرة', 'مهمتان متأخرتان', 'مهام متأخرة', 'مهمة متأخرة'], ['', '1 overdue task', 'overdue tasks'])}</b>`);
+  if (d.today.length) parts.push(`<b>${N(d.today.length, ['', 'مهمة لليوم', 'مهمتان لليوم', 'مهام لليوم', 'مهمة لليوم'], ['', '1 task due today', 'tasks due today'])}</b>`);
+  if (d.events.length) parts.push(`<b>${N(d.events.length, ['', 'موعد واحد', 'موعدان', 'مواعيد', 'موعداً'], ['', '1 appointment', 'appointments'])}</b>${T(' في التقويم', '')}`);
+  if (d.pending.length) parts.push(isCEO()
+    ? `<b>${N(d.pending.length, ['', 'طلب ينتظر قرارك', 'طلبان ينتظران قرارك', 'طلبات تنتظر قرارك', 'طلباً ينتظر قرارك'], ['', '1 request awaiting your decision', 'requests awaiting your decision'])}</b>`
+    : `<b>${N(d.pending.length, ['', 'طلب بانتظار القرار', 'طلبان بانتظار القرار', 'طلبات بانتظار القرار', 'طلباً بانتظار القرار'], ['', '1 request awaiting a decision', 'requests awaiting a decision'])}</b>`);
+  let summary = parts.length ? `${T('لديك ', 'You have ')}${joinList(parts)}.` : T('لا شيء متأخر ولا مستحق اليوم. يوم هادئ.', 'Nothing overdue or due today. A calm day.');
+  if (!isCEO() && !reportToday()) summary += T(' ولم يُرفع تقرير اليوم بعد.', " Today's report hasn't been sent yet.");
   const reviewN = reviewList().length;
   const anim = !S.ui.animatedRidge; S.ui.animatedRidge = true;
   const latestReport = S.reports[0];
@@ -549,44 +635,45 @@ function viewToday() {
   const hero = `<section class="hero ${anim ? 'ridge-anim' : ''}">
     <div class="hero-head">
       <h1 class="greet">${esc(greet)}</h1>
-      <div class="dates"><span>${esc(fmtDay(T))}</span><span>${esc(fmtHijri())}</span></div>
+      <div class="dates"><span>${esc(fmtDay(Tk))}</span><span>${esc(fmtHijri())}</span></div>
       <p class="summary">${summary}</p>
       <div class="hero-cta">
-        ${reviewN ? `<button class="btn btn-gold" data-act="review-start">${ic('spark')}راجع غير المنجز (${reviewN})</button>` : ''}
-        <div class="seg" role="tablist"><button class="${scope === 'mine' ? 'on' : ''}" data-act="today-scope" data-v="mine">${isCEO() ? 'مهامي' : 'مهامي'}</button><button class="${scope === 'all' ? 'on' : ''}" data-act="today-scope" data-v="all">الكل</button></div>
+        ${reviewN ? `<button class="btn btn-gold" data-act="review-start">${ic('spark')}${T('راجع غير المنجز', 'Review unfinished')} (${reviewN})</button>` : ''}
+        <div class="seg" role="tablist"><button class="${scope === 'mine' ? 'on' : ''}" data-act="today-scope" data-v="mine">${T('مهامي', 'Mine')}</button><button class="${scope === 'all' ? 'on' : ''}" data-act="today-scope" data-v="all">${T('الكل', 'All')}</button></div>
       </div>
     </div>
     ${ridgeHTML(cst)}
-    <div class="legend">${S.companies.filter((c) => !c.archived).map((c) => `<button data-act="peak" data-id="${c.id}" style="--c:${esc(c.color)}"><span class="cdot"></span>${esc(c.short || c.name)} <em>${cst[c.id]?.open || 0}</em></button>`).join('')}</div>
+    <div class="legend">${S.companies.filter((c) => !c.archived).map((c) => `<button data-act="peak" data-id="${c.id}" style="--c:${esc(c.color)}"><span class="cdot"></span>${esc(coLabel(c))} <em>${cst[c.id]?.open || 0}</em></button>`).join('')}</div>
   </section>`;
 
   const apprBlock = d.pending.length ? `<section>
-      <div class="panel-head"><h2 class="h-section">${isCEO() ? 'يحتاج قرارك' : 'بانتظار قرار المدير'} <span class="count ${isCEO() ? 'hot' : ''}">${d.pending.length}</span></h2><a class="link-btn" href="#/approvals">كل الطلبات</a></div>
+      <div class="panel-head"><h2 class="h-section">${isCEO() ? T('يحتاج قرارك', 'Needs your decision') : T('بانتظار قرار المدير', 'Awaiting CEO decision')} <span class="count ${isCEO() ? 'hot' : ''}">${d.pending.length}</span></h2><a class="link-btn" href="#/approvals">${T('كل الطلبات', 'All requests')}</a></div>
       <div class="task-list">${d.pending.slice(0, 3).map(approvalHTML).join('')}</div></section>` : '';
   const overdueBlock = d.overdue.length ? `<section>
-      <div class="panel-head"><h2 class="h-section">متأخرة <span class="count hot">${d.overdue.length}</span></h2></div>
+      <div class="panel-head"><h2 class="h-section">${T('متأخرة', 'Overdue')} <span class="count hot">${d.overdue.length}</span></h2></div>
       <div class="task-list">${d.overdue.map((t) => taskHTML(t)).join('')}</div></section>` : '';
   const todayBlock = `<section>
-      <div class="panel-head"><h2 class="h-section">مهام اليوم <span class="count">${d.today.length}</span></h2><button class="link-btn" data-act="new-task" data-due="0">+ مهمة لليوم</button></div>
-      <div class="task-list">${d.today.length ? d.today.map((t) => taskHTML(t)).join('') : emptyHTML(d.doneToday.length ? `أنجزت ${plural(d.doneToday.length, ['', 'مهمة واحدة', 'مهمتين', 'مهام', 'مهمة'])} اليوم. لا شيء آخر مستحق.` : 'لا مهام مستحقة اليوم.')}</div></section>`;
+      <div class="panel-head"><h2 class="h-section">${T('مهام اليوم', 'Due today')} <span class="count">${d.today.length}</span></h2><button class="link-btn" data-act="new-task" data-due="0">${T('+ مهمة لليوم', '+ Task for today')}</button></div>
+      <div class="task-list">${d.today.length ? d.today.map((t) => taskHTML(t)).join('') : emptyHTML(d.doneToday.length ? `${T('أنجزت ', 'You finished ')}${N(d.doneToday.length, ['', 'مهمة واحدة', 'مهمتين', 'مهام', 'مهمة'], ['', '1 task', 'tasks'])}${T(' اليوم. لا شيء آخر مستحق.', ' today. Nothing else is due.')}` : T('لا مهام مستحقة اليوم.', 'No tasks due today.'))}</div></section>`;
   const soonBlock = d.soon.length ? `<section>
-      <div class="panel-head"><h2 class="h-section">الأيام الثلاثة القادمة <span class="count">${d.soon.length}</span></h2><a class="link-btn" href="#/tasks">كل المهام</a></div>
+      <div class="panel-head"><h2 class="h-section">${T('الأيام الثلاثة القادمة', 'Next three days')} <span class="count">${d.soon.length}</span></h2><a class="link-btn" href="#/tasks">${T('كل المهام', 'All tasks')}</a></div>
       <div class="task-list">${d.soon.slice(0, 5).map((t) => taskHTML(t, { actions: false })).join('')}</div></section>` : '';
 
+  const inviteNudge = isCEO() && !eaProfile() ? `<section class="panel invite-nudge"><div class="panel-head"><h2 class="h-section">${S.invite?.code ? T('الدعوة بانتظار المديرة', 'Invite awaiting your assistant') : T('ادعُ المديرة التنفيذية', 'Invite your assistant')}</h2></div><p class="muted" style="margin:0 0 12px;font-size:14px">${S.invite?.code ? T('أُنشئت الدعوة ولم تدخل بعد. يمكنك إعادة إرسالها.', "The invite is ready but she hasn't joined yet. You can send it again.") : T('رابط دعوة واحد ترسله لها، فتضع كلمة مرورها وتبدأ ترتيب مهامك.', 'Send her one invite link; she sets her own password and starts organizing your tasks.')}</p><a class="btn btn-line btn-block" href="#/settings">${ic('users')}${S.invite?.code ? T('عرض الدعوة', 'View invite') : T('إنشاء الدعوة', 'Create invite')}</a></section>` : '';
   const evBlock = `<section class="panel">
-      <div class="panel-head"><h2 class="h-section">مواعيد اليوم</h2><button class="link-btn" data-act="new-event">+ موعد</button></div>
-      ${d.events.length ? `<div class="timeline">${d.events.map(eventHTML).join('')}</div>` : `<p class="dim" style="margin:0">لا مواعيد اليوم.</p>`}</section>`;
+      <div class="panel-head"><h2 class="h-section">${T('مواعيد اليوم', "Today's schedule")}</h2><button class="link-btn" data-act="new-event">${T('+ موعد', '+ Event')}</button></div>
+      ${d.events.length ? `<div class="timeline">${d.events.map(eventHTML).join('')}</div>` : `<p class="dim" style="margin:0">${T('لا مواعيد اليوم.', 'No events today.')}</p>`}</section>`;
   const repBlock = `<section class="panel">
-      <div class="panel-head"><h2 class="h-section">${isCEO() ? 'آخر تقرير من المديرة' : 'تقرير اليوم'}</h2><a class="link-btn" href="#/reports">التقارير</a></div>
-      ${!isCEO() && !reportToday() ? `<p class="muted" style="margin:0 0 12px">لم يُرفع تقرير اليوم بعد. يُجهَّز تلقائياً مما أُنجز اليوم.</p><button class="btn btn-gold btn-block" data-act="new-report">${ic('doc')}اكتبي تقرير اليوم</button>`
-        : latestReport ? reportHTML(isCEO() ? latestReport : reportToday() || latestReport, { full: false }) : `<p class="dim" style="margin:0">لم تصل تقارير بعد.</p>`}</section>`;
-  const pulseBlock = `<section class="panel"><div class="panel-head"><h2 class="h-section">نبض الإنجاز</h2></div>${pulseHTML()}
-      ${isCEO() && eaOpen ? `<p class="muted" style="margin:10px 0 0;font-size:13.5px">المديرة تتابع ${plural(eaOpen, ['', 'مهمة واحدة', 'مهمتين', 'مهام', 'مهمة'])} مفتوحة. <a href="#/tasks?owner=other">اعرضها</a></p>` : ''}</section>`;
+      <div class="panel-head"><h2 class="h-section">${isCEO() ? T('آخر تقرير من المديرة', "Assistant's latest report") : T('تقرير اليوم', "Today's report")}</h2><a class="link-btn" href="#/reports">${T('التقارير', 'Reports')}</a></div>
+      ${!isCEO() && !reportToday() ? `<p class="muted" style="margin:0 0 12px">${T('لم يُرفع تقرير اليوم بعد. يُجهَّز تلقائياً مما أُنجز اليوم.', "Today's report hasn't been sent. It is pre-filled from what was done today.")}</p><button class="btn btn-gold btn-block" data-act="new-report">${ic('doc')}${T('اكتبي تقرير اليوم', "Write today's report")}</button>`
+        : latestReport ? reportHTML(isCEO() ? latestReport : reportToday() || latestReport, { full: false }) : `<p class="dim" style="margin:0">${T('لم تصل تقارير بعد.', 'No reports yet.')}</p>`}</section>`;
+  const pulseBlock = `<section class="panel"><div class="panel-head"><h2 class="h-section">${T('نبض الإنجاز', 'Progress pulse')}</h2></div>${pulseHTML()}
+      ${isCEO() && eaOpen ? `<p class="muted" style="margin:10px 0 0;font-size:13.5px">${T('المديرة تتابع ', 'Your assistant is following ')}${N(eaOpen, ['', 'مهمة واحدة', 'مهمتين', 'مهام', 'مهمة'], ['', '1 open task', 'open tasks'])}${T(' مفتوحة. ', '. ')}<a href="#/tasks?owner=other">${T('اعرضها', 'Show')}</a></p>` : ''}</section>`;
 
   return `${hero}
     <div class="today-grid">
       <div class="stack">${apprBlock}${overdueBlock}${todayBlock}${soonBlock}</div>
-      <div class="stack">${isCEO() && !eaProfile() ? `<section class="panel invite-nudge"><div class="panel-head"><h2 class="h-section">${S.invite?.code ? 'الدعوة بانتظار المديرة' : 'ادعُ المديرة التنفيذية'}</h2></div><p class="muted" style="margin:0 0 12px;font-size:14px">${S.invite?.code ? 'أُنشئت الدعوة ولم تدخل بعد. يمكنك إعادة إرسالها.' : 'رابط دعوة واحد ترسله لها، فتضع كلمة مرورها وتبدأ ترتيب مهامك.'}</p><a class="btn btn-line btn-block" href="#/settings">${ic('users')}${S.invite?.code ? 'عرض الدعوة' : 'إنشاء الدعوة'}</a></section>` : ''}${evBlock}${repBlock}${pulseBlock}</div>
+      <div class="stack">${inviteNudge}${evBlock}${repBlock}${pulseBlock}</div>
     </div>`;
 }
 
@@ -594,30 +681,30 @@ function viewTasks(r) {
   const f = S.ui.filter;
   if (r.q.get('c')) { f.company = r.q.get('c'); f.status = 'open'; history.replaceState(null, '', '#/tasks'); }
   if (r.q.get('owner')) { f.owner = r.q.get('owner'); history.replaceState(null, '', '#/tasks'); }
-  const ownerOpts = isCEO() ? [['mine', 'مهامي'], ['other', 'عند المديرة'], ['all', 'الكل']] : [['other', 'مهام المدير'], ['mine', 'مهامي'], ['all', 'الكل']];
+  const ownerOpts = isCEO() ? [['mine', T('مهامي', 'Mine')], ['other', T('عند المديرة', 'With assistant')], ['all', T('الكل', 'All')]] : [['other', T('مهام المدير', "CEO's tasks")], ['mine', T('مهامي', 'Mine')], ['all', T('الكل', 'All')]];
   const comps = S.companies.filter((c) => !c.archived);
-  return `<h1 class="page-title">المهام</h1>
-    <p class="page-sub">مرتبة حسب الجهة، والأقرب موعداً أولاً.</p>
+  return `<h1 class="page-title">${T('المهام', 'Tasks')}</h1>
+    <p class="page-sub">${T('مرتبة حسب الجهة، والأقرب موعداً أولاً.', 'Grouped by company, nearest due date first.')}</p>
     <div class="toolbar">
-      <div class="search">${ic('search')}<input id="taskSearch" type="search" placeholder="ابحث في المهام" value="${esc(f.q)}" autocomplete="off"></div>
+      <div class="search">${ic('search')}<input id="taskSearch" type="search" dir="auto" placeholder="${T('ابحث في المهام', 'Search tasks')}" value="${esc(f.q)}" autocomplete="off"></div>
       <div style="display:flex;flex-wrap:wrap;gap:10px">
         <div class="seg">${ownerOpts.map(([v, l]) => `<button class="${f.owner === v ? 'on' : ''}" data-act="f-owner" data-v="${v}">${l}</button>`).join('')}</div>
-        <div class="seg">${[['open', 'مفتوحة'], ['done', 'منجزة'], ['all', 'الكل']].map(([v, l]) => `<button class="${f.status === v ? 'on' : ''}" data-act="f-status" data-v="${v}">${l}</button>`).join('')}</div>
-        <button class="btn btn-gold btn-sm" data-act="new-task">${ic('plus')}مهمة جديدة</button>
+        <div class="seg">${[['open', T('مفتوحة', 'Open')], ['done', T('منجزة', 'Done')], ['all', T('الكل', 'All')]].map(([v, l]) => `<button class="${f.status === v ? 'on' : ''}" data-act="f-status" data-v="${v}">${l}</button>`).join('')}</div>
+        <button class="btn btn-gold btn-sm" data-act="new-task">${ic('plus')}${T('مهمة جديدة', 'New task')}</button>
       </div>
-      <div class="chips"><button class="chip ${f.company === 'all' ? 'on' : ''}" data-act="f-company" data-v="all">كل الجهات</button>${comps.map((c) => `<button class="chip ${f.company === c.id ? 'on' : ''}" style="--c:${esc(c.color)}" data-act="f-company" data-v="${c.id}"><span class="cdot"></span>${esc(c.short || c.name)}</button>`).join('')}</div>
+      <div class="chips"><button class="chip ${f.company === 'all' ? 'on' : ''}" data-act="f-company" data-v="all">${T('كل الجهات', 'All companies')}</button>${comps.map((c) => `<button class="chip ${f.company === c.id ? 'on' : ''}" style="--c:${esc(c.color)}" data-act="f-company" data-v="${c.id}"><span class="cdot"></span>${esc(coLabel(c))}</button>`).join('')}</div>
     </div>
     <div id="taskGroups">${taskGroupsHTML()}</div>`;
 }
 function filteredTasks() {
-  const f = S.ui.filter, q = f.q.trim();
+  const f = S.ui.filter, q = f.q.trim().toLowerCase();
   return S.tasks.filter((t) => {
     if (f.status === 'open' && !isOpen(t)) return false;
     if (f.status === 'done' && isOpen(t)) return false;
     if (f.owner === 'mine' && t.owner !== mineRole()) return false;
     if (f.owner === 'other' && t.owner === mineRole()) return false;
     if (f.company !== 'all' && t.company_id !== f.company) return false;
-    if (q && !(`${t.title} ${t.details || ''}`.includes(q))) return false;
+    if (q && !(`${t.title} ${t.details || ''}`.toLowerCase().includes(q))) return false;
     return true;
   });
 }
@@ -627,57 +714,60 @@ function ringHTML(done, total, color) {
 }
 function taskGroupsHTML() {
   const list = filteredTasks();
-  if (!list.length) return emptyHTML(S.ui.filter.q ? 'لا نتائج لهذا البحث.' : 'لا مهام في هذا العرض.', `<button class="btn btn-line btn-sm" data-act="new-task">${ic('plus')}أضف مهمة</button>`);
+  if (!list.length) return emptyHTML(S.ui.filter.q ? T('لا نتائج لهذا البحث.', 'No results for this search.') : T('لا مهام في هذا العرض.', 'No tasks in this view.'), `<button class="btn btn-line btn-sm" data-act="new-task">${ic('plus')}${T('أضف مهمة', 'Add a task')}</button>`);
   const since = Date.now() - 30 * 864e5;
-  const groups = [...S.companies, { id: null, name: 'عام', short: 'عام', color: '#C9A24B' }]
+  const groups = [...S.companies, { id: null, name: 'عام', short: 'عام', name_en: 'General', short_en: 'General', color: '#C9A24B' }]
     .map((c) => ({ c, items: list.filter((t) => (t.company_id || null) === c.id).sort(S.ui.filter.status === 'done' ? (a, b) => (a.done_at < b.done_at ? 1 : -1) : sortTasks) }))
     .filter((g) => g.items.length);
   return `<div class="co-groups">${groups.map(({ c, items }) => {
     const all = S.tasks.filter((t) => (t.company_id || null) === c.id);
     const done30 = all.filter((t) => t.status === 'done' && t.done_at && new Date(t.done_at) > since).length;
     const open = all.filter(isOpen).length;
+    const sub = isAr()
+      ? `${plural(open, ['لا مهام مفتوحة', 'مهمة مفتوحة', 'مهمتان مفتوحتان', 'مهام مفتوحة', 'مهمة مفتوحة'])}، وأُنجز ${plural(done30, ['لا شيء', 'مهمة', 'مهمتان', 'مهام', 'مهمة'])} خلال 30 يوماً`
+      : `${N(open, [], ['No open tasks', '1 open task', 'open tasks'])}, ${done30} done in 30 days`;
     return `<section class="co-group" style="--c:${esc(c.color)}">
-      <div class="co-head">${ringHTML(done30, done30 + open, c.color)}<h3>${esc(c.name)}<small>${plural(open, ['لا مهام مفتوحة', 'مهمة مفتوحة', 'مهمتان مفتوحتان', 'مهام مفتوحة', 'مهمة مفتوحة'])}، وأُنجز ${plural(done30, ['لا شيء', 'مهمة', 'مهمتان', 'مهام', 'مهمة'])} خلال 30 يوماً</small></h3>
-      <button class="icon-btn" data-act="new-task" data-company="${c.id || ''}" aria-label="مهمة جديدة في ${esc(c.name)}">${ic('plus')}</button></div>
+      <div class="co-head">${ringHTML(done30, done30 + open, c.color)}<h3>${esc(coLabel(c, false))}<small>${sub}</small></h3>
+      <button class="icon-btn" data-act="new-task" data-company="${c.id || ''}" aria-label="${T('مهمة جديدة', 'New task')}">${ic('plus')}</button></div>
       <div class="task-list">${items.map((t) => taskHTML(t)).join('')}</div></section>`;
   }).join('')}</div>`;
 }
 
 function viewCalendar() {
-  const [y, m] = S.ui.calMonth.split('-').map(Number);
   const first = `${S.ui.calMonth}-01`;
   const startDow = keyToDate(first).getUTCDay(); // 0 = Sunday
   const start = addDays(first, -startDow);
-  const T = todayKey();
+  const Tk = todayKey();
   const days = [];
   for (let i = 0; i < 42; i++) days.push(addDays(start, i));
   const evBy = {}, tkBy = {};
   S.events.forEach((e) => (evBy[dKey(new Date(e.starts_at))] ||= []).push(e));
   S.tasks.filter((t) => t.due_date && isOpen(t)).forEach((t) => (tkBy[t.due_date] ||= []).push(t));
-  const monthName = new Intl.DateTimeFormat('ar-SA-u-ca-gregory-nu-latn', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(keyToDate(first));
+  const monthName = new Intl.DateTimeFormat(LOC(), { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(keyToDate(first));
   const sel = S.ui.calSel;
   const selEv = (evBy[sel] || []).sort((a, b) => (a.starts_at < b.starts_at ? -1 : 1));
   const selTk = (tkBy[sel] || []).sort(sortTasks);
-  const dows = ['أحد', 'اثنين', 'ثلاثاء', 'أربعاء', 'خميس', 'جمعة', 'سبت'];
+  const dows = isAr() ? ['أحد', 'اثنين', 'ثلاثاء', 'أربعاء', 'خميس', 'جمعة', 'سبت'] : ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   const weeks = days[35].slice(0, 7) === S.ui.calMonth ? 6 : 5;
+  const prevIc = isAr() ? 'chevR' : 'chevL', nextIc = isAr() ? 'chevL' : 'chevR';
   return `<div class="cal-head">
       <h2>${esc(monthName)}<small>${esc(fmtHijriMonth(addDays(first, 14)))}</small></h2>
-      <div class="cal-nav"><button class="icon-btn" data-act="cal-move" data-v="-1" aria-label="الشهر السابق">${ic('chevR')}</button><button class="btn btn-ghost btn-sm" data-act="cal-today">اليوم</button><button class="icon-btn" data-act="cal-move" data-v="1" aria-label="الشهر التالي">${ic('chevL')}</button></div>
+      <div class="cal-nav"><button class="icon-btn" data-act="cal-move" data-v="-1" aria-label="${T('الشهر السابق', 'Previous month')}">${ic(prevIc)}</button><button class="btn btn-ghost btn-sm" data-act="cal-today">${T('اليوم', 'Today')}</button><button class="icon-btn" data-act="cal-move" data-v="1" aria-label="${T('الشهر التالي', 'Next month')}">${ic(nextIc)}</button></div>
     </div>
     <div class="cal-layout">
       <div class="panel" style="padding:12px">
         <div class="cal-grid">${dows.map((d) => `<div class="cal-dow">${d}</div>`).join('')}
         ${days.slice(0, weeks * 7).map((k) => {
           const dots = [...(evBy[k] || []).map((e) => coColor(e.company_id)), ...(tkBy[k] || []).map((t) => coColor(t.company_id))].slice(0, 6);
-          return `<button class="cal-day ${k.slice(0, 7) !== S.ui.calMonth ? 'out' : ''} ${k === T ? 'today' : ''} ${k === sel ? 'sel' : ''}" data-act="cal-day" data-v="${k}" aria-label="${esc(fmtDay(k))}"><b>${Number(k.slice(8))}</b><span class="cal-dots">${dots.map((c) => `<i style="--c:${esc(c)}"></i>`).join('')}</span></button>`;
+          return `<button class="cal-day ${k.slice(0, 7) !== S.ui.calMonth ? 'out' : ''} ${k === Tk ? 'today' : ''} ${k === sel ? 'sel' : ''}" data-act="cal-day" data-v="${k}" aria-label="${esc(fmtDay(k))}"><b>${Number(k.slice(8))}</b><span class="cal-dots">${dots.map((c) => `<i style="--c:${esc(c)}"></i>`).join('')}</span></button>`;
         }).join('')}</div>
       </div>
       <div class="stack">
-        <div class="panel-head" style="margin:0"><h2 class="h-section">${esc(fmtDay(sel))}</h2><button class="btn btn-gold btn-sm" data-act="new-event" data-date="${sel}">${ic('plus')}موعد</button></div>
-        <section><h3 class="dim" style="font-size:14px;font-weight:500;margin:0 0 8px">المواعيد</h3>
-          ${selEv.length ? `<div class="timeline">${selEv.map(eventHTML).join('')}</div>` : '<p class="dim" style="margin:0">لا مواعيد في هذا اليوم.</p>'}</section>
-        <section><h3 class="dim" style="font-size:14px;font-weight:500;margin:0 0 8px">مهام مستحقة</h3>
-          ${selTk.length ? `<div class="task-list">${selTk.map((t) => taskHTML(t)).join('')}</div>` : '<p class="dim" style="margin:0">لا مهام مستحقة.</p>'}</section>
+        <div class="panel-head" style="margin:0"><h2 class="h-section">${esc(fmtDay(sel))}</h2><button class="btn btn-gold btn-sm" data-act="new-event" data-date="${sel}">${ic('plus')}${T('موعد', 'Event')}</button></div>
+        <section><h3 class="dim" style="font-size:14px;font-weight:500;margin:0 0 8px">${T('المواعيد', 'Events')}</h3>
+          ${selEv.length ? `<div class="timeline">${selEv.map(eventHTML).join('')}</div>` : `<p class="dim" style="margin:0">${T('لا مواعيد في هذا اليوم.', 'No events on this day.')}</p>`}</section>
+        <section><h3 class="dim" style="font-size:14px;font-weight:500;margin:0 0 8px">${T('مهام مستحقة', 'Tasks due')}</h3>
+          ${selTk.length ? `<div class="task-list">${selTk.map((t) => taskHTML(t)).join('')}</div>` : `<p class="dim" style="margin:0">${T('لا مهام مستحقة.', 'No tasks due.')}</p>`}</section>
       </div>
     </div>`;
 }
@@ -687,21 +777,21 @@ function viewApprovals() {
   const list = S.approvals.filter((a) => (tab === 'pending' ? a.status === 'pending' || a.status === 'info' : a.status === 'approved' || a.status === 'rejected'))
     .sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
   const pend = S.approvals.filter((a) => a.status === 'pending' || a.status === 'info').length;
-  return `<h1 class="page-title">الموافقات</h1>
-    <p class="page-sub">${isCEO() ? 'كل طلب يصلك هنا، والقرار بضغطة واحدة.' : 'ارفعي الطلب هنا، ويصلك قرار المدير فور اتخاذه.'}</p>
+  return `<h1 class="page-title">${T('الموافقات', 'Approvals')}</h1>
+    <p class="page-sub">${isCEO() ? T('كل طلب يصلك هنا، والقرار بضغطة واحدة.', 'Every request lands here; decide with one tap.') : T('ارفعي الطلب هنا، ويصلك قرار المدير فور اتخاذه.', "Submit requests here; the CEO's decision appears as soon as it's made.")}</p>
     <div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;margin-bottom:16px">
-      <div class="seg"><button class="${tab === 'pending' ? 'on' : ''}" data-act="appr-tab" data-v="pending">بانتظار القرار ${pend ? `(${pend})` : ''}</button><button class="${tab === 'done' ? 'on' : ''}" data-act="appr-tab" data-v="done">تم البت</button></div>
-      <button class="btn btn-gold btn-sm" data-act="new-approval">${ic('plus')}طلب موافقة</button>
+      <div class="seg"><button class="${tab === 'pending' ? 'on' : ''}" data-act="appr-tab" data-v="pending">${T('بانتظار القرار', 'Pending')} ${pend ? `(${pend})` : ''}</button><button class="${tab === 'done' ? 'on' : ''}" data-act="appr-tab" data-v="done">${T('تم البت', 'Decided')}</button></div>
+      <button class="btn btn-gold btn-sm" data-act="new-approval">${ic('plus')}${T('طلب موافقة', 'Approval request')}</button>
     </div>
-    <div class="co-groups" style="grid-template-columns:repeat(auto-fill,minmax(min(320px,100%),1fr))">${list.length ? list.map(approvalHTML).join('') : emptyHTML(tab === 'pending' ? 'لا طلبات بانتظار القرار.' : 'لا طلبات منتهية بعد.')}</div>`;
+    <div class="co-groups" style="grid-template-columns:repeat(auto-fill,minmax(min(320px,100%),1fr))">${list.length ? list.map(approvalHTML).join('') : emptyHTML(tab === 'pending' ? T('لا طلبات بانتظار القرار.', 'No pending requests.') : T('لا طلبات منتهية بعد.', 'No decided requests yet.'))}</div>`;
 }
 
 function viewReports() {
   const today = reportToday();
-  return `<h1 class="page-title">التقارير اليومية</h1>
-    <p class="page-sub">${isCEO() ? 'خلاصة يوم المديرة: ما أُنجز، وما بقي، وما يحتاج تدخلك.' : 'تقرير قصير في نهاية كل يوم، يُجهَّز تلقائياً من المهام المنجزة.'}</p>
-    ${!isCEO() ? `<div style="margin-bottom:16px"><button class="btn btn-gold" data-act="${today ? 'report-edit' : 'new-report'}" ${today ? `data-id="${today.id}"` : ''}>${ic('doc')}${today ? 'عدّلي تقرير اليوم' : 'اكتبي تقرير اليوم'}</button></div>` : ''}
-    <div class="co-groups" style="grid-template-columns:repeat(auto-fill,minmax(min(340px,100%),1fr))">${S.reports.length ? S.reports.map((r) => reportHTML(r)).join('') : emptyHTML('لم تصل تقارير بعد.')}</div>`;
+  return `<h1 class="page-title">${T('التقارير اليومية', 'Daily reports')}</h1>
+    <p class="page-sub">${isCEO() ? T('خلاصة يوم المديرة: ما أُنجز، وما بقي، وما يحتاج تدخلك.', "Your assistant's day: what's done, what's pending, and what needs you.") : T('تقرير قصير في نهاية كل يوم، يُجهَّز تلقائياً من المهام المنجزة.', 'A short end-of-day report, pre-filled from completed tasks.')}</p>
+    ${!isCEO() ? `<div style="margin-bottom:16px"><button class="btn btn-gold" data-act="${today ? 'report-edit' : 'new-report'}" ${today ? `data-id="${today.id}"` : ''}>${ic('doc')}${today ? T('عدّلي تقرير اليوم', "Edit today's report") : T('اكتبي تقرير اليوم', "Write today's report")}</button></div>` : ''}
+    <div class="co-groups" style="grid-template-columns:repeat(auto-fill,minmax(min(340px,100%),1fr))">${S.reports.length ? S.reports.map((r) => reportHTML(r)).join('') : emptyHTML(T('لم تصل تقارير بعد.', 'No reports yet.'))}</div>`;
 }
 let seenTimer = null;
 function markReportsSeen() {
@@ -713,29 +803,6 @@ function markReportsSeen() {
   }, 2500);
 }
 
-function viewSettings() {
-  const ea = eaProfile();
-  return `<h1 class="page-title">الإعدادات</h1><p class="page-sub">الحساب، والجهات، وإضافة المكتب إلى شاشة الجوال.</p>
-    <div class="today-grid">
-      <div class="stack">
-        <section class="panel"><div class="panel-head"><h2 class="h-section">الجهات</h2><button class="btn btn-gold btn-sm" data-act="co-new">${ic('plus')}جهة جديدة</button></div>
-          <div class="set-list">${S.companies.map((c) => `<div class="set-item ${c.archived ? 'archived' : ''}" style="--c:${esc(c.color)}"><span class="sw"></span><b>${esc(c.name)}${c.archived ? ' <span class="dim">(مؤرشفة)</span>' : ''}</b><button class="icon-btn" data-act="co-edit" data-id="${c.id}" aria-label="تعديل">${ic('edit')}</button></div>`).join('')}</div>
-        </section>
-      </div>
-      <div class="stack">
-        <section class="panel"><div class="panel-head"><h2 class="h-section">حسابي</h2></div>
-          <form class="form" data-form="profile">
-            <div class="field"><label for="pn">الاسم الظاهر</label><input class="input" id="pn" name="full_name" value="${esc(S.profile.full_name || '')}"></div>
-            <div class="field"><span class="lbl">البريد</span><div class="input" style="direction:ltr;text-align:right;color:var(--sand)">${esc(S.profile.email)}</div></div>
-            <div class="form-actions"><button class="btn btn-line" type="submit">حفظ الاسم</button><button class="btn btn-ghost" type="button" data-act="logout">${ic('out')}تسجيل الخروج</button></div>
-          </form></section>
-        ${isCEO() ? eaPanelHTML() : ''}
-        <section class="panel"><div class="panel-head"><h2 class="h-section">على شاشة الجوال</h2></div>
-          <p class="muted" style="margin:0;font-size:14px">في آيفون: افتح الموقع في سفاري، اضغط زر المشاركة، ثم «إضافة إلى الشاشة الرئيسية». في أندرويد: من قائمة كروم اختر «إضافة إلى الشاشة الرئيسية». بعدها يفتح المكتب كتطبيق مستقل.</p></section>
-      </div>
-    </div>`;
-}
-
 const inviteLink = (code) => `${location.origin}${location.pathname}?invite=${code}`;
 function inviteMsg(inv) {
   return `مرحباً${inv.name ? ' ' + inv.name : ''}،\nأدعوكِ للانضمام إلى المكتب التنفيذي لترتيب المهام والمواعيد والموافقات والتقرير اليومي.\nافتحي الرابط التالي وضعي كلمة المرور لحسابك:\n${inviteLink(inv.code)}`;
@@ -744,23 +811,54 @@ function eaPanelHTML() {
   const ea = eaProfile(), inv = S.invite;
   let body;
   if (ea) {
-    body = `<p style="margin:0 0 6px;font-weight:600">${esc(ea.full_name || 'المديرة التنفيذية')}</p><p class="dim" style="margin:0 0 10px;direction:ltr;text-align:right">${esc(ea.email)}</p><span class="status-chip st-approved">قبلت الدعوة وحسابها مفعّل</span>`;
+    body = `<p dir="auto" style="margin:0 0 6px;font-weight:600">${esc(displayName(ea) || T('المديرة التنفيذية', 'Executive Assistant'))}</p><p class="dim ltr-field" style="margin:0 0 10px">${esc(ea.email)}</p><span class="status-chip st-approved">${T('قبلت الدعوة وحسابها مفعّل', 'Invite accepted, account active')}</span>`;
   } else if (inv && inv.code) {
     const msg = inviteMsg(inv);
-    body = `<p style="margin:0 0 4px;font-weight:600">${esc(inv.name || 'المديرة التنفيذية')}</p><p class="dim" style="margin:0 0 12px;direction:ltr;text-align:right">${esc(inv.email)}</p>
-      <span class="status-chip st-pending">الدعوة جاهزة — بانتظار أن تفتح الرابط</span>
-      <div class="field" style="margin-top:14px"><span class="lbl">رابط الدعوة</span><input class="input" readonly value="${esc(inviteLink(inv.code))}" style="direction:ltr;text-align:left;font-size:13px" onclick="this.select()"></div>
+    body = `<p dir="auto" style="margin:0 0 4px;font-weight:600">${esc(inv.name || T('المديرة التنفيذية', 'Executive Assistant'))}</p><p class="dim ltr-field" style="margin:0 0 12px">${esc(inv.email)}</p>
+      <span class="status-chip st-pending">${T('الدعوة جاهزة — بانتظار أن تفتح الرابط', 'Invite ready — waiting for her to open it')}</span>
+      <div class="field" style="margin-top:14px"><span class="lbl">${T('رابط الدعوة', 'Invite link')}</span><input class="input" readonly value="${esc(inviteLink(inv.code))}" style="direction:ltr;text-align:left;font-size:13px" onclick="this.select()"></div>
       <div class="invite-actions">
-        <a class="btn btn-gold" href="https://wa.me/?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">${ic('phone')}إرسال عبر واتساب</a>
-        <a class="btn btn-line" href="mailto:${encodeURIComponent(inv.email)}?subject=${encodeURIComponent('دعوة للمكتب التنفيذي')}&body=${encodeURIComponent(msg)}">${ic('doc')}إرسال بالبريد</a>
-        <button class="btn btn-ghost" data-act="invite-copy">${ic('link')}نسخ الدعوة</button>
+        <a class="btn btn-gold" href="https://wa.me/?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">${ic('phone')}${T('إرسال عبر واتساب', 'Send via WhatsApp')}</a>
+        <a class="btn btn-line" href="mailto:${encodeURIComponent(inv.email)}?subject=${encodeURIComponent('دعوة للمكتب التنفيذي')}&body=${encodeURIComponent(msg)}">${ic('doc')}${T('إرسال بالبريد', 'Send by email')}</a>
+        <button class="btn btn-ghost" data-act="invite-copy">${ic('link')}${T('نسخ الدعوة', 'Copy invite')}</button>
       </div>
-      <button class="link-btn" data-act="ea-reset" style="margin-top:8px">دعوة بريد آخر</button>`;
+      <button class="link-btn" data-act="ea-reset" style="margin-top:8px">${T('دعوة بريد آخر', 'Invite a different email')}</button>`;
   } else {
-    body = `<p class="muted" style="margin:0 0 12px;font-size:14px">اكتب اسمها وبريدها، فيُنشأ لها رابط دعوة ترسله عبر واتساب أو البريد. تفتح الرابط وتضع كلمة مرورها بنفسها، ولا يدخل غيرها به.</p>
-      <form class="form" data-form="ea"><div class="field"><label for="ean">اسمها</label><input class="input" id="ean" name="name" required></div><div class="field"><label for="eae">بريدها</label><input class="input" id="eae" name="email" type="email" required style="direction:ltr;text-align:right"></div><p class="err" data-err></p><div class="form-actions"><button class="btn btn-gold" type="submit">${ic('users')}إنشاء الدعوة</button></div></form>`;
+    body = `<p class="muted" style="margin:0 0 12px;font-size:14px">${T('اكتب اسمها وبريدها، فيُنشأ لها رابط دعوة ترسله عبر واتساب أو البريد. تفتح الرابط وتضع كلمة مرورها بنفسها، ولا يدخل غيرها به.', 'Enter her name and email to create an invite link you can send by WhatsApp or email. She opens it and sets her own password; nobody else can use it.')}</p>
+      <form class="form" data-form="ea"><div class="field"><label for="ean">${T('اسمها', 'Her name')}</label><input class="input" id="ean" name="name" dir="auto" required></div><div class="field"><label for="eae">${T('بريدها', 'Her email')}</label><input class="input ltr-field" id="eae" name="email" type="email" required></div><p class="err" data-err></p><div class="form-actions"><button class="btn btn-gold" type="submit">${ic('users')}${T('إنشاء الدعوة', 'Create invite')}</button></div></form>`;
   }
-  return `<section class="panel" id="ea-panel"><div class="panel-head"><h2 class="h-section">المديرة التنفيذية</h2></div>${body}</section>`;
+  return `<section class="panel" id="ea-panel"><div class="panel-head"><h2 class="h-section">${T('المديرة التنفيذية', 'Executive Assistant')}</h2></div>${body}</section>`;
+}
+
+function viewSettings() {
+  const sOn = Sound.enabled();
+  return `<h1 class="page-title">${T('الإعدادات', 'Settings')}</h1><p class="page-sub">${T('اللغة، والتنبيه الصوتي، والحساب، والجهات.', 'Language, alert sound, account and companies.')}</p>
+    <div class="today-grid">
+      <div class="stack">
+        <section class="panel"><div class="panel-head"><h2 class="h-section">${T('اللغة', 'Language')}</h2></div>
+          <div class="seg"><button class="${isAr() ? 'on' : ''}" data-act="lang-set" data-v="ar">العربية</button><button class="${!isAr() ? 'on' : ''}" data-act="lang-set" data-v="en">English</button></div>
+          <p class="dim" style="margin:10px 0 0;font-size:13px">${T('تتغير القوائم والأزرار والعناوين فقط. ما تكتبه في المهام والتقارير يبقى كما كتبته.', 'Only menus, buttons and headings change. Whatever you write in tasks and reports stays as written.')}</p></section>
+        <section class="panel"><div class="panel-head"><h2 class="h-section">${T('صوت التنبيه', 'Alert sound')}</h2></div>
+          <p class="muted" style="margin:0 0 12px;font-size:14px">${T('نغمة هادئة مرة واحدة عند وصول مهمة أو طلب موافقة أو تقرير أو موعد جديد، مع تنبيه يظهر على الشاشة. لا تتكرر.', 'A calm tone, played once when a new task, approval request, report or event arrives, with an on-screen alert. It never repeats.')}</p>
+          <div style="display:flex;flex-wrap:wrap;gap:10px"><div class="seg"><button class="${sOn ? 'on' : ''}" data-act="sound-set" data-v="on">${ic('volume')} ${T('مفعّل', 'On')}</button><button class="${!sOn ? 'on' : ''}" data-act="sound-set" data-v="off">${ic('mute')} ${T('صامت', 'Off')}</button></div>
+          <button class="btn btn-line btn-sm" data-act="sound-test">${ic('bell')}${T('جرّب النغمة', 'Play sample')}</button></div></section>
+        <section class="panel"><div class="panel-head"><h2 class="h-section">${T('الجهات', 'Companies')}</h2><button class="btn btn-gold btn-sm" data-act="co-new">${ic('plus')}${T('جهة جديدة', 'New company')}</button></div>
+          <div class="set-list">${S.companies.map((c) => `<div class="set-item ${c.archived ? 'archived' : ''}" style="--c:${esc(c.color)}"><span class="sw"></span><b>${esc(coLabel(c, false))}${c.archived ? ` <span class="dim">(${T('مؤرشفة', 'archived')})</span>` : ''}</b><button class="icon-btn" data-act="co-edit" data-id="${c.id}" aria-label="${T('تعديل', 'Edit')}">${ic('edit')}</button></div>`).join('')}</div>
+        </section>
+      </div>
+      <div class="stack">
+        <section class="panel"><div class="panel-head"><h2 class="h-section">${T('حسابي', 'My account')}</h2></div>
+          <form class="form" data-form="profile">
+            <div class="field"><label for="pn">${T('الاسم بالعربية', 'Name in Arabic')}</label><input class="input" id="pn" name="full_name" dir="rtl" value="${esc(S.profile.full_name || '')}"></div>
+            <div class="field"><label for="pne">${T('الاسم بالإنجليزية', 'Name in English')}</label><input class="input" id="pne" name="name_en" dir="ltr" value="${esc(S.profile.name_en || '')}"></div>
+            <div class="field"><span class="lbl">${T('البريد', 'Email')}</span><div class="input ltr-field" style="color:var(--sand)">${esc(S.profile.email)}</div></div>
+            <div class="form-actions"><button class="btn btn-line" type="submit">${T('حفظ الاسم', 'Save name')}</button><button class="btn btn-ghost" type="button" data-act="logout">${ic('out')}${T('تسجيل الخروج', 'Sign out')}</button></div>
+          </form></section>
+        ${isCEO() ? eaPanelHTML() : ''}
+        <section class="panel"><div class="panel-head"><h2 class="h-section">${T('على شاشة الجوال', 'On your phone')}</h2></div>
+          <p class="muted" style="margin:0;font-size:14px">${T('في آيفون: افتح الموقع في سفاري، اضغط زر المشاركة، ثم «إضافة إلى الشاشة الرئيسية». في أندرويد: من قائمة كروم اختر «إضافة إلى الشاشة الرئيسية». بعدها يفتح المكتب كتطبيق مستقل.', 'On iPhone: open the site in Safari, tap Share, then “Add to Home Screen”. On Android: in the Chrome menu choose “Add to Home screen”. The office then opens like an app.')}</p></section>
+      </div>
+    </div>`;
 }
 
 /* ------------------------------------------------------------------ sheets */
@@ -768,7 +866,7 @@ let sheetEl = null;
 function openSheet(title, body, onMount) {
   closeSheet();
   const wrap = document.createElement('div');
-  wrap.innerHTML = `<div class="scrim" data-act="sheet-close"></div><div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="sheet-head"><h3>${esc(title)}</h3><button class="icon-btn" data-act="sheet-close" aria-label="إغلاق">${ic('x')}</button></div>${body}</div>`;
+  wrap.innerHTML = `<div class="scrim" data-act="sheet-close"></div><div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="sheet-head"><h3>${esc(title)}</h3><button class="icon-btn" data-act="sheet-close" aria-label="${T('إغلاق', 'Close')}">${ic('x')}</button></div>${body}</div>`;
   document.body.appendChild(wrap);
   sheetEl = wrap;
   document.body.style.overflow = 'hidden';
@@ -779,29 +877,29 @@ function openSheet(title, body, onMount) {
 function closeSheet() { if (sheetEl) { sheetEl.remove(); sheetEl = null; document.body.style.overflow = ''; } }
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeSheet(); if (S.ui.notifOpen) toggleNotif(false); } });
 
-const pickHTML = (name, opts, val) => `<div class="pick" data-pick="${name}"><input type="hidden" name="${name}" value="${esc(val ?? '')}">${opts.map(([v, l, c]) => `<button type="button" class="${String(v) === String(val ?? '') ? 'on' : ''}" data-v="${esc(v)}" ${c ? `style="--c:${esc(c)}"` : ''}>${c ? '<span class="cdot"></span>' : ''}${l}</button>`).join('')}</div>`;
+const pickHTML = (name, opts, val) => `<div class="pick" data-pick="${name}"><input type="hidden" name="${name}" value="${esc(val ?? '')}">${opts.map(([v, l, c]) => `<button type="button" class="${String(v) === String(val ?? '') ? 'on' : ''}" data-v="${esc(v)}" ${c ? `style="--c:${esc(c)}"` : ''}>${c ? '<span class="cdot"></span>' : ''}${esc(l)}</button>`).join('')}</div>`;
 function formData(form) { const o = {}; new FormData(form).forEach((v, k) => (o[k] = typeof v === 'string' ? v.trim() : v)); return o; }
-const companyOpts = () => [['', 'عام', '#C9A24B'], ...S.companies.filter((c) => !c.archived).map((c) => [c.id, c.short || c.name, c.color])];
+const companyOpts = () => [['', T('عام', 'General'), '#C9A24B'], ...S.companies.filter((c) => !c.archived).map((c) => [c.id, coLabel(c), c.color])];
 
 function taskSheet(t = null, preset = {}) {
-  const T = todayKey();
-  const v = t || { title: '', details: '', company_id: preset.company ?? '', priority: 'normal', owner: preset.owner || (isCEO() ? 'ceo' : 'ceo'), due_date: preset.due ?? T, due_time: '', status: 'todo' };
-  const ownerOpts = isCEO() ? [['ceo', 'أنا'], ['ea', 'المديرة']] : [['ceo', 'المدير'], ['ea', 'أنا']];
-  const quick = [[T, 'اليوم'], [addDays(T, 1), 'غداً'], [addDays(T, 2), 'بعد غد'], [addDays(T, 7), 'بعد أسبوع'], ['', 'بدون موعد']];
-  openSheet(t ? 'تعديل المهمة' : 'مهمة جديدة', `<form class="form" data-form="task">
-    <div class="field"><label for="tt">المهمة</label><input class="input" id="tt" name="title" required maxlength="300" value="${esc(v.title)}" placeholder="ماذا يجب أن يُنجز؟"></div>
-    <div class="field"><span class="lbl">الجهة</span>${pickHTML('company_id', companyOpts(), v.company_id || '')}</div>
+  const Tk = todayKey();
+  const v = t || { title: '', details: '', company_id: preset.company ?? '', priority: 'normal', owner: preset.owner || 'ceo', due_date: preset.due ?? Tk, due_time: '', status: 'todo' };
+  const ownerOpts = isCEO() ? [['ceo', T('أنا', 'Me')], ['ea', T('المديرة', 'Assistant')]] : [['ceo', T('المدير', 'CEO')], ['ea', T('أنا', 'Me')]];
+  const quick = [[Tk, T('اليوم', 'Today')], [addDays(Tk, 1), T('غداً', 'Tomorrow')], [addDays(Tk, 2), T('بعد غد', 'In 2 days')], [addDays(Tk, 7), T('بعد أسبوع', 'In a week')], ['', T('بدون موعد', 'No date')]];
+  openSheet(t ? T('تعديل المهمة', 'Edit task') : T('مهمة جديدة', 'New task'), `<form class="form" data-form="task">
+    <div class="field"><label for="tt">${T('المهمة', 'Task')}</label><input class="input" id="tt" name="title" dir="auto" required maxlength="300" value="${esc(v.title)}" placeholder="${T('ماذا يجب أن يُنجز؟', 'What needs to get done?')}"></div>
+    <div class="field"><span class="lbl">${T('الجهة', 'Company')}</span>${pickHTML('company_id', companyOpts(), v.company_id || '')}</div>
     <div class="row2">
-      <div class="field"><span class="lbl">الأولوية</span>${pickHTML('priority', [['urgent', 'عاجل'], ['high', 'مهم'], ['normal', 'عادي'], ['low', 'منخفض']], v.priority)}</div>
-      <div class="field"><span class="lbl">المنفّذ</span>${pickHTML('owner', ownerOpts, v.owner)}</div>
+      <div class="field"><span class="lbl">${T('الأولوية', 'Priority')}</span>${pickHTML('priority', [['urgent', T('عاجل', 'Urgent')], ['high', T('مهم', 'High')], ['normal', T('عادي', 'Normal')], ['low', T('منخفض', 'Low')]], v.priority)}</div>
+      <div class="field"><span class="lbl">${T('المنفّذ', 'Owner')}</span>${pickHTML('owner', ownerOpts, v.owner)}</div>
     </div>
-    <div class="field"><span class="lbl">الموعد</span>${pickHTML('_q', quick, quick.some(([k]) => k === (v.due_date || '')) ? v.due_date || '' : '__')}
-      <div class="row2"><input class="input" type="date" name="due_date" value="${esc(v.due_date || '')}" aria-label="التاريخ"><input class="input" type="time" name="due_time" value="${esc((v.due_time || '').slice(0, 5))}" aria-label="الوقت"></div></div>
-    ${t ? `<div class="field"><span class="lbl">الحالة</span>${pickHTML('status', [['todo', 'جديدة'], ['doing', 'قيد التنفيذ'], ['waiting', 'بانتظار طرف آخر'], ['done', 'منجزة']], v.status)}</div>` : ''}
-    <div class="field"><label for="td">تفاصيل</label><textarea class="textarea" id="td" name="details" placeholder="اختياري">${esc(v.details || '')}</textarea></div>
+    <div class="field"><span class="lbl">${T('الموعد', 'Due')}</span>${pickHTML('_q', quick, quick.some(([k]) => k === (v.due_date || '')) ? v.due_date || '' : '__')}
+      <div class="row2"><input class="input" type="date" name="due_date" value="${esc(v.due_date || '')}" aria-label="${T('التاريخ', 'Date')}"><input class="input" type="time" name="due_time" value="${esc((v.due_time || '').slice(0, 5))}" aria-label="${T('الوقت', 'Time')}"></div></div>
+    ${t ? `<div class="field"><span class="lbl">${T('الحالة', 'Status')}</span>${pickHTML('status', [['todo', T('جديدة', 'To do')], ['doing', T('قيد التنفيذ', 'In progress')], ['waiting', T('بانتظار طرف آخر', 'Waiting')], ['done', T('منجزة', 'Done')]], v.status)}</div>` : ''}
+    <div class="field"><label for="td">${T('تفاصيل', 'Details')}</label><textarea class="textarea" id="td" name="details" dir="auto" placeholder="${T('اختياري', 'Optional')}">${esc(v.details || '')}</textarea></div>
     <p class="err" data-err></p>
-    <div class="form-actions"><button class="btn btn-gold" type="submit">${t ? 'حفظ التعديلات' : 'إضافة المهمة'}</button>${t ? `<button class="btn btn-danger" type="button" data-act="task-delete" data-id="${t.id}">${ic('trash')}</button>` : ''}</div>
-    ${t && t.postpone_count ? `<p class="dim" style="margin:0;font-size:13px">أُجّلت ${plural(t.postpone_count, ['', 'مرة واحدة', 'مرتين', 'مرات', 'مرة'])}.</p>` : ''}
+    <div class="form-actions"><button class="btn btn-gold" type="submit">${t ? T('حفظ التعديلات', 'Save changes') : T('إضافة المهمة', 'Add task')}</button>${t ? `<button class="btn btn-danger" type="button" data-act="task-delete" data-id="${t.id}" aria-label="${T('حذف', 'Delete')}">${ic('trash')}</button>` : ''}</div>
+    ${t && t.postpone_count ? `<p class="dim" style="margin:0;font-size:13px">${T('أُجّلت ', 'Postponed ')}${N(t.postpone_count, ['', 'مرة واحدة', 'مرتين', 'مرات', 'مرة'], ['', 'once', 'times'])}.</p>` : ''}
   </form>`, (el) => {
     const form = el.querySelector('form');
     form.querySelector('[data-pick="_q"]').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) form.due_date.value = b.dataset.v; });
@@ -809,59 +907,61 @@ function taskSheet(t = null, preset = {}) {
   });
 }
 function eventSheet(e = null, date) {
-  const T = date || S.ui.calSel || todayKey();
-  const v = e ? { ...e, date: dKey(new Date(e.starts_at)), start: timeOf(e.starts_at), end: e.ends_at ? timeOf(e.ends_at) : '' } : { title: '', kind: 'meeting', date: T, start: '10:00', end: '11:00', location: '', meeting_url: '', company_id: '', notes: '' };
-  openSheet(e ? 'تعديل الموعد' : 'موعد جديد', `<form class="form" data-form="event">
-    <div class="field"><label for="et">العنوان</label><input class="input" id="et" name="title" required value="${esc(v.title)}"></div>
-    <div class="field"><span class="lbl">النوع</span>${pickHTML('kind', Object.entries(KIND).map(([k, [, l]]) => [k, l]), v.kind)}</div>
-    <div class="field"><label>التاريخ والوقت <span class="dim">(بتوقيت الرياض)</span></label><input class="input" type="date" name="date" required value="${esc(v.date)}">
-      <div class="row2"><input class="input" type="time" name="start" required value="${esc(v.start)}" aria-label="من"><input class="input" type="time" name="end" value="${esc(v.end)}" aria-label="إلى"></div></div>
-    <div class="field"><span class="lbl">الجهة</span>${pickHTML('company_id', companyOpts(), v.company_id || '')}</div>
-    <div class="row2"><div class="field"><label for="el">المكان</label><input class="input" id="el" name="location" value="${esc(v.location || '')}"></div>
-      <div class="field"><label for="eu">رابط الاجتماع</label><input class="input" id="eu" name="meeting_url" type="url" style="direction:ltr" value="${esc(v.meeting_url || '')}" placeholder="https://"></div></div>
-    <div class="field"><label for="en">ملاحظات</label><textarea class="textarea" id="en" name="notes">${esc(v.notes || '')}</textarea></div>
+  const Tk = date || S.ui.calSel || todayKey();
+  const v = e ? { ...e, date: dKey(new Date(e.starts_at)), start: timeOf(e.starts_at), end: e.ends_at ? timeOf(e.ends_at) : '' } : { title: '', kind: 'meeting', date: Tk, start: '10:00', end: '11:00', location: '', meeting_url: '', company_id: '', notes: '' };
+  openSheet(e ? T('تعديل الموعد', 'Edit event') : T('موعد جديد', 'New event'), `<form class="form" data-form="event">
+    <div class="field"><label for="et">${T('العنوان', 'Title')}</label><input class="input" id="et" name="title" dir="auto" required value="${esc(v.title)}"></div>
+    <div class="field"><span class="lbl">${T('النوع', 'Type')}</span>${pickHTML('kind', Object.entries(KIND()).map(([k, [, l]]) => [k, l]), v.kind)}</div>
+    <div class="field"><label>${T('التاريخ والوقت', 'Date and time')} <span class="dim">${T('(بتوقيت الرياض)', '(Riyadh time)')}</span></label><input class="input" type="date" name="date" required value="${esc(v.date)}">
+      <div class="row2"><input class="input" type="time" name="start" required value="${esc(v.start)}" aria-label="${T('من', 'From')}"><input class="input" type="time" name="end" value="${esc(v.end)}" aria-label="${T('إلى', 'To')}"></div></div>
+    <div class="field"><span class="lbl">${T('الجهة', 'Company')}</span>${pickHTML('company_id', companyOpts(), v.company_id || '')}</div>
+    <div class="row2"><div class="field"><label for="el">${T('المكان', 'Location')}</label><input class="input" id="el" name="location" dir="auto" value="${esc(v.location || '')}"></div>
+      <div class="field"><label for="eu">${T('رابط الاجتماع', 'Meeting link')}</label><input class="input" id="eu" name="meeting_url" type="url" style="direction:ltr" value="${esc(v.meeting_url || '')}" placeholder="https://"></div></div>
+    <div class="field"><label for="en">${T('ملاحظات', 'Notes')}</label><textarea class="textarea" id="en" name="notes" dir="auto">${esc(v.notes || '')}</textarea></div>
     <p class="err" data-err></p>
-    <div class="form-actions"><button class="btn btn-gold" type="submit">${e ? 'حفظ' : 'إضافة الموعد'}</button>${e ? `<button class="btn btn-danger" type="button" data-act="ev-delete" data-id="${e.id}">${ic('trash')}</button>` : ''}</div>
+    <div class="form-actions"><button class="btn btn-gold" type="submit">${e ? T('حفظ', 'Save') : T('إضافة الموعد', 'Add event')}</button>${e ? `<button class="btn btn-danger" type="button" data-act="ev-delete" data-id="${e.id}" aria-label="${T('حذف', 'Delete')}">${ic('trash')}</button>` : ''}</div>
   </form>`, (el) => { el.querySelector('form').dataset.id = e?.id || ''; });
 }
 function approvalSheet(a = null) {
   const v = a || { title: '', details: '', company_id: '', amount: '', currency: 'SAR', urgency: 'normal' };
-  openSheet(a ? 'تعديل الطلب' : 'طلب موافقة', `<form class="form" data-form="approval">
-    <div class="field"><label for="at">الطلب</label><input class="input" id="at" name="title" required value="${esc(v.title)}" placeholder="مثال: صرف دفعة المقاول"></div>
-    <div class="field"><span class="lbl">الجهة</span>${pickHTML('company_id', companyOpts(), v.company_id || '')}</div>
-    <div class="row2"><div class="field"><label for="aa">المبلغ</label><input class="input" id="aa" name="amount" inputmode="decimal" style="direction:ltr;text-align:right" value="${esc(v.amount ?? '')}" placeholder="اختياري"></div>
-      <div class="field"><span class="lbl">العملة</span>${pickHTML('currency', Object.entries(CUR).map(([k, l]) => [k, l]), v.currency || 'SAR')}</div></div>
-    <div class="field"><span class="lbl">الأهمية</span>${pickHTML('urgency', [['normal', 'عادي'], ['urgent', 'عاجل']], v.urgency)}</div>
-    <div class="field"><label for="ad">التفاصيل</label><textarea class="textarea" id="ad" name="details" placeholder="ما الذي يحتاج المدير معرفته ليقرر؟">${esc(v.details || '')}</textarea></div>
+  openSheet(a ? T('تعديل الطلب', 'Edit request') : T('طلب موافقة', 'Approval request'), `<form class="form" data-form="approval">
+    <div class="field"><label for="at">${T('الطلب', 'Request')}</label><input class="input" id="at" name="title" dir="auto" required value="${esc(v.title)}" placeholder="${T('مثال: صرف دفعة المقاول', 'e.g. Pay the contractor instalment')}"></div>
+    <div class="field"><span class="lbl">${T('الجهة', 'Company')}</span>${pickHTML('company_id', companyOpts(), v.company_id || '')}</div>
+    <div class="row2"><div class="field"><label for="aa">${T('المبلغ', 'Amount')}</label><input class="input ltr-field" id="aa" name="amount" inputmode="decimal" value="${esc(v.amount ?? '')}" placeholder="${T('اختياري', 'Optional')}"></div>
+      <div class="field"><span class="lbl">${T('العملة', 'Currency')}</span>${pickHTML('currency', Object.entries(CUR()).map(([k, l]) => [k, l]), v.currency || 'SAR')}</div></div>
+    <div class="field"><span class="lbl">${T('الأهمية', 'Urgency')}</span>${pickHTML('urgency', [['normal', T('عادي', 'Normal')], ['urgent', T('عاجل', 'Urgent')]], v.urgency)}</div>
+    <div class="field"><label for="ad">${T('التفاصيل', 'Details')}</label><textarea class="textarea" id="ad" name="details" dir="auto" placeholder="${T('ما الذي يحتاج المدير معرفته ليقرر؟', 'What does the CEO need to know to decide?')}">${esc(v.details || '')}</textarea></div>
     <p class="err" data-err></p>
-    <div class="form-actions"><button class="btn btn-gold" type="submit">${a ? 'حفظ' : 'إرسال للمدير'}</button>${a ? `<button class="btn btn-danger" type="button" data-act="appr-delete" data-id="${a.id}">${ic('trash')}</button>` : ''}</div>
+    <div class="form-actions"><button class="btn btn-gold" type="submit">${a ? T('حفظ', 'Save') : T('إرسال للمدير', 'Send to CEO')}</button>${a ? `<button class="btn btn-danger" type="button" data-act="appr-delete" data-id="${a.id}" aria-label="${T('حذف', 'Delete')}">${ic('trash')}</button>` : ''}</div>
   </form>`, (el) => { el.querySelector('form').dataset.id = a?.id || ''; });
 }
 function reportSheet(r = null) {
-  const T = todayKey();
-  const doneToday = S.tasks.filter((t) => t.status === 'done' && t.done_at && dKey(new Date(t.done_at)) === T);
-  const pendingToday = S.tasks.filter((t) => isOpen(t) && t.due_date && t.due_date <= T);
+  const Tk = todayKey();
+  const doneToday = S.tasks.filter((t) => t.status === 'done' && t.done_at && dKey(new Date(t.done_at)) === Tk);
+  const pendingToday = S.tasks.filter((t) => isOpen(t) && t.due_date && t.due_date <= Tk);
   const v = r || { summary: '', accomplished: doneToday.map((t) => '- ' + t.title).join('\n'), pending: pendingToday.map((t) => '- ' + t.title).join('\n'), blockers: '', mood: 'good' };
-  openSheet(r ? 'تعديل تقرير اليوم' : 'تقرير اليوم', `<form class="form" data-form="report">
-    <div class="field"><span class="lbl">كيف كان اليوم؟</span>${pickHTML('mood', Object.entries(MOOD).map(([k, [, l]]) => [k, l]), v.mood)}</div>
-    <div class="field"><label for="rs">الخلاصة في سطر</label><input class="input" id="rs" name="summary" value="${esc(v.summary || '')}" placeholder="مثال: أُغلقت ثلاث مهام وبقي ملف الرخصة"></div>
-    <div class="field"><label for="ra">ما أُنجز</label><textarea class="textarea" id="ra" name="accomplished">${esc(v.accomplished || '')}</textarea></div>
-    <div class="field"><label for="rp">ما زال معلقاً</label><textarea class="textarea" id="rp" name="pending">${esc(v.pending || '')}</textarea></div>
-    <div class="field"><label for="rb">عوائق تحتاج تدخل المدير</label><textarea class="textarea" id="rb" name="blockers" placeholder="اتركيه فارغاً إن لم يوجد">${esc(v.blockers || '')}</textarea></div>
+  openSheet(r ? T('تعديل تقرير اليوم', "Edit today's report") : T('تقرير اليوم', "Today's report"), `<form class="form" data-form="report">
+    <div class="field"><span class="lbl">${T('كيف كان اليوم؟', 'How was the day?')}</span>${pickHTML('mood', Object.entries(MOOD()).map(([k, [, l]]) => [k, l]), v.mood)}</div>
+    <div class="field"><label for="rs">${T('الخلاصة في سطر', 'One-line summary')}</label><input class="input" id="rs" name="summary" dir="auto" value="${esc(v.summary || '')}"></div>
+    <div class="field"><label for="ra">${T('ما أُنجز', 'Done')}</label><textarea class="textarea" id="ra" name="accomplished" dir="auto">${esc(v.accomplished || '')}</textarea></div>
+    <div class="field"><label for="rp">${T('ما زال معلقاً', 'Still pending')}</label><textarea class="textarea" id="rp" name="pending" dir="auto">${esc(v.pending || '')}</textarea></div>
+    <div class="field"><label for="rb">${T('عوائق تحتاج تدخل المدير', 'Blockers needing the CEO')}</label><textarea class="textarea" id="rb" name="blockers" dir="auto" placeholder="${T('اتركيه فارغاً إن لم يوجد', 'Leave empty if none')}">${esc(v.blockers || '')}</textarea></div>
     <p class="err" data-err></p>
-    <div class="form-actions"><button class="btn btn-gold" type="submit">${r ? 'حفظ' : 'إرسال التقرير'}</button></div>
+    <div class="form-actions"><button class="btn btn-gold" type="submit">${r ? T('حفظ', 'Save') : T('إرسال التقرير', 'Send report')}</button></div>
   </form>`, (el) => { el.querySelector('form').dataset.id = r?.id || ''; });
 }
 const SWATCHES = ['#D4AF37', '#E8A87C', '#60A5FA', '#A78BFA', '#34D399', '#F472B6', '#2DD4BF', '#FBBF24', '#F87171', '#93B585', '#86A8CC', '#C084FC'];
 function companySheet(c = null) {
-  const v = c || { name: '', short: '', color: SWATCHES[(S.companies.length) % SWATCHES.length], archived: false };
-  openSheet(c ? 'تعديل الجهة' : 'جهة جديدة', `<form class="form" data-form="company">
-    <div class="field"><label for="cn">الاسم</label><input class="input" id="cn" name="name" required value="${esc(v.name)}"></div>
-    <div class="field"><label for="cs">اسم مختصر</label><input class="input" id="cs" name="short" value="${esc(v.short || '')}" maxlength="18"></div>
-    <div class="field"><span class="lbl">اللون</span><input type="hidden" name="color" value="${esc(v.color)}"><div class="swatches">${SWATCHES.map((s) => `<button type="button" class="${s === v.color ? 'on' : ''}" style="--c:${s}" data-swatch="${s}" aria-label="${s}"></button>`).join('')}</div></div>
-    ${c ? `<div class="field"><span class="lbl">الحالة</span>${pickHTML('archived', [['false', 'نشطة'], ['true', 'مؤرشفة']], String(!!v.archived))}</div>` : ''}
+  const v = c || { name: '', short: '', name_en: '', short_en: '', color: SWATCHES[S.companies.length % SWATCHES.length], archived: false };
+  openSheet(c ? T('تعديل الجهة', 'Edit company') : T('جهة جديدة', 'New company'), `<form class="form" data-form="company">
+    <div class="row2"><div class="field"><label for="cn">${T('الاسم بالعربية', 'Arabic name')}</label><input class="input" id="cn" name="name" dir="rtl" required value="${esc(v.name)}"></div>
+      <div class="field"><label for="cs">${T('اسم مختصر', 'Short name')}</label><input class="input" id="cs" name="short" dir="rtl" value="${esc(v.short || '')}" maxlength="18"></div></div>
+    <div class="row2"><div class="field"><label for="cne">${T('الاسم بالإنجليزية', 'English name')}</label><input class="input" id="cne" name="name_en" dir="ltr" value="${esc(v.name_en || '')}"></div>
+      <div class="field"><label for="cse">${T('مختصر بالإنجليزية', 'English short')}</label><input class="input" id="cse" name="short_en" dir="ltr" value="${esc(v.short_en || '')}" maxlength="18"></div></div>
+    <div class="field"><span class="lbl">${T('اللون', 'Colour')}</span><input type="hidden" name="color" value="${esc(v.color)}"><div class="swatches">${SWATCHES.map((s) => `<button type="button" class="${s === v.color ? 'on' : ''}" style="--c:${s}" data-swatch="${s}" aria-label="${s}"></button>`).join('')}</div></div>
+    ${c ? `<div class="field"><span class="lbl">${T('الحالة', 'Status')}</span>${pickHTML('archived', [['false', T('نشطة', 'Active')], ['true', T('مؤرشفة', 'Archived')]], String(!!v.archived))}</div>` : ''}
     <p class="err" data-err></p>
-    <div class="form-actions"><button class="btn btn-gold" type="submit">${c ? 'حفظ' : 'إضافة'}</button></div>
+    <div class="form-actions"><button class="btn btn-gold" type="submit">${c ? T('حفظ', 'Save') : T('إضافة', 'Add')}</button></div>
   </form>`, (el) => {
     const form = el.querySelector('form'); form.dataset.id = c?.id || '';
     el.querySelector('.swatches').addEventListener('click', (e) => { const b = e.target.closest('[data-swatch]'); if (!b) return; form.color.value = b.dataset.swatch; el.querySelectorAll('[data-swatch]').forEach((x) => x.classList.toggle('on', x === b)); });
@@ -869,49 +969,50 @@ function companySheet(c = null) {
 }
 function quickAdd() {
   const opts = isCEO()
-    ? [['new-task', 'list', 'مهمة لي', 'ceo'], ['new-task', 'users', 'مهمة للمديرة', 'ea'], ['new-event', 'cal', 'موعد في التقويم']]
-    : [['new-task', 'list', 'مهمة للمدير', 'ceo'], ['new-task', 'users', 'مهمة لي', 'ea'], ['new-event', 'cal', 'موعد في التقويم'], ['new-approval', 'stamp', 'طلب موافقة'], ['new-report', 'doc', 'تقرير اليوم']];
-  openSheet('إضافة', `<div class="set-list">${opts.map(([a, i, l, o]) => `<button class="set-item" style="text-align:start;width:100%" data-act="${a}" ${o ? `data-owner="${o}"` : ''}><span class="avatar" style="width:38px;height:38px;border-radius:12px">${ic(i)}</span><b>${l}</b>${ic('chevL')}</button>`).join('')}</div>`);
-  sheetEl.querySelectorAll('.set-item svg:last-child').forEach((s) => { s.style.width = '18px'; s.style.color = 'var(--sand-dim)'; });
-  sheetEl.querySelectorAll('.avatar svg').forEach((s) => { s.style.width = '20px'; s.style.height = '20px'; });
+    ? [['new-task', 'list', T('مهمة لي', 'Task for me'), 'ceo'], ['new-task', 'users', T('مهمة للمديرة', 'Task for assistant'), 'ea'], ['new-event', 'cal', T('موعد في التقويم', 'Calendar event')]]
+    : [['new-task', 'list', T('مهمة للمدير', 'Task for the CEO'), 'ceo'], ['new-task', 'users', T('مهمة لي', 'Task for me'), 'ea'], ['new-event', 'cal', T('موعد في التقويم', 'Calendar event')], ['new-approval', 'stamp', T('طلب موافقة', 'Approval request')], ['new-report', 'doc', T('تقرير اليوم', "Today's report")]];
+  openSheet(T('إضافة', 'Add'), `<div class="set-list">${opts.map(([a, i, l, o]) => `<button class="set-item qa-item" data-act="${a}" ${o ? `data-owner="${o}"` : ''}><span class="avatar qa-ic">${ic(i)}</span><b>${l}</b>${ic(isAr() ? 'chevL' : 'chevR', 'qa-chev')}</button>`).join('')}</div>`);
 }
 
 /* ------------------------------------------------------------------ review */
 function reviewList() {
-  const T = todayKey();
-  return S.tasks.filter((t) => isOpen(t) && t.owner === mineRole() && t.due_date && t.due_date <= T && t.status !== 'doing').sort(sortTasks);
+  const Tk = todayKey();
+  return S.tasks.filter((t) => isOpen(t) && t.owner === mineRole() && t.due_date && t.due_date <= Tk && t.status !== 'doing').sort(sortTasks);
 }
 function startReview() {
   const list = reviewList();
-  if (!list.length) { toast('لا مهام غير منجزة. أحسنت.', { icon: 'check' }); return; }
+  if (!list.length) { toast(T('لا مهام غير منجزة. أحسنت.', 'Nothing unfinished. Well done.'), { icon: 'check' }); return; }
   const res = { done: 0, tomorrow: 0, start: 0, skip: 0 };
   let i = 0;
+  const cnt = (n) => N(n, ['', 'مهمة', 'مهمتين', 'مهام', 'مهمة'], ['', '1 task', 'tasks']);
   const show = () => {
     if (i >= list.length) {
       const parts = [];
-      if (res.done) parts.push(`أنجزت ${plural(res.done, ['', 'مهمة', 'مهمتين', 'مهام', 'مهمة'])}`);
-      if (res.start) parts.push(`بدأت ${plural(res.start, ['', 'مهمة', 'مهمتين', 'مهام', 'مهمة'])}`);
-      if (res.tomorrow) parts.push(`أجّلت ${plural(res.tomorrow, ['', 'مهمة', 'مهمتين', 'مهام', 'مهمة'])} للغد`);
-      if (res.skip) parts.push(`تركت ${plural(res.skip, ['', 'مهمة', 'مهمتين', 'مهام', 'مهمة'])} كما هي`);
-      openSheet('انتهت المراجعة', `<div class="review"><div class="review-card"><h4>${parts.length ? joinAr(parts) + '.' : 'لم تتغير أي مهمة.'}</h4><p>تجد كل شيء محدّثاً في لوحة اليوم.</p></div><div class="review-actions" style="margin-top:16px"><button class="btn btn-gold" data-act="sheet-close">العودة للوحة اليوم</button></div></div>`);
+      if (res.done) parts.push(T('أنجزت ', 'finished ') + cnt(res.done));
+      if (res.start) parts.push(T('بدأت ', 'started ') + cnt(res.start));
+      if (res.tomorrow) parts.push(T('أجّلت ', 'moved ') + cnt(res.tomorrow) + T(' للغد', ' to tomorrow'));
+      if (res.skip) parts.push(T('تركت ', 'left ') + cnt(res.skip) + T(' كما هي', ' as they were'));
+      let msg = parts.length ? joinList(parts) + '.' : T('لم تتغير أي مهمة.', 'No task changed.');
+      if (!isAr()) msg = msg.charAt(0).toUpperCase() + msg.slice(1);
+      openSheet(T('انتهت المراجعة', 'Review complete'), `<div class="review"><div class="review-card"><h4>${msg}</h4><p>${T('تجد كل شيء محدّثاً في لوحة اليوم.', 'Everything is updated on the Today board.')}</p></div><div class="review-actions" style="margin-top:16px"><button class="btn btn-gold" data-act="sheet-close">${T('العودة للوحة اليوم', 'Back to Today')}</button></div></div>`);
       return;
     }
     const t = list[i]; const due = dueLabel(t);
-    openSheet('مراجعة غير المنجز', `<div class="review">
+    openSheet(T('مراجعة غير المنجز', 'Review unfinished'), `<div class="review">
       <div class="review-progress">${list.map((_, j) => `<i class="${j < i ? 'done' : j === i ? 'cur' : ''}"></i>`).join('')}</div>
       <div class="review-card" style="--c:${esc(coColor(t.company_id))}">
         <span class="co-tag" style="--c:${esc(coColor(t.company_id))}"><span class="cdot"></span>${esc(coName(t.company_id, false))}</span>
-        <h4>${esc(t.title)}</h4>
-        <p class="${due.cls === 'late' ? '' : ''}">${esc(due.text)}${t.postpone_count ? ` — أُجّلت ${plural(t.postpone_count, ['', 'مرة', 'مرتين', 'مرات', 'مرة'])} من قبل` : ''}</p>
+        <h4 dir="auto">${esc(t.title)}</h4>
+        <p>${esc(due.text)}${t.postpone_count ? T(' — أُجّلت ', ' — postponed ') + N(t.postpone_count, ['', 'مرة', 'مرتين', 'مرات', 'مرة'], ['', 'once', 'times']) + T(' من قبل', ' before') : ''}</p>
       </div>
-      <p class="review-q">ما وضع هذه المهمة؟ (${i + 1} من ${list.length})</p>
+      <p class="review-q">${T('ما وضع هذه المهمة؟', "What's the status of this task?")} (${i + 1} ${T('من', 'of')} ${list.length})</p>
       <div class="review-actions">
-        <button class="btn btn-gold" data-rv="done">${ic('check')}تم تنفيذها</button>
-        <button class="btn btn-line" data-rv="start">${ic('play')}نبدأ الآن</button>
-        <button class="btn btn-ghost" data-rv="tomorrow">${ic('moon')}نؤجلها للغد</button>
-        <button class="link-btn" data-rv="skip">تخطَّ الآن</button>
+        <button class="btn btn-gold" data-rv="done">${ic('check')}${T('تم تنفيذها', "It's done")}</button>
+        <button class="btn btn-line" data-rv="start">${ic('play')}${T('نبدأ الآن', 'Start now')}</button>
+        <button class="btn btn-ghost" data-rv="tomorrow">${ic('moon')}${T('نؤجلها للغد', 'Move to tomorrow')}</button>
+        <button class="link-btn" data-rv="skip">${T('تخطَّ الآن', 'Skip for now')}</button>
       </div></div>`, (el) => {
-      el.addEventListener('click', async (e) => {
+      el.addEventListener('click', (e) => {
         const b = e.target.closest('[data-rv]'); if (!b) return;
         const k = b.dataset.rv; res[k]++;
         if (k !== 'skip') taskAction(t.id, k, { silent: true });
@@ -936,9 +1037,9 @@ async function taskAction(id, kind, { silent = false } = {}) {
   Object.assign(t, patch); render();
   try {
     const row = await api.update('tasks', id, patch); upsert(S.tasks, row); api.log(id, kind).catch(() => {});
-  } catch (e) { Object.assign(t, prev); render(); toast('تعذّر حفظ التغيير. تحقق من الاتصال وأعد المحاولة.', { icon: 'alert' }); return; }
+  } catch (e) { Object.assign(t, prev); render(); toast(T('تعذّر حفظ التغيير. تحقق من الاتصال وأعد المحاولة.', "Couldn't save the change. Check your connection and try again."), { icon: 'alert' }); return; }
   if (silent) return;
-  const msg = { done: 'تم، أحسنت.', reopen: 'أُعيد فتح المهمة.', start: 'بدأنا. المهمة الآن قيد التنفيذ.', tomorrow: 'أُجّلت للغد.' }[kind];
+  const msg = { done: T('تم، أحسنت.', 'Done. Nice work.'), reopen: T('أُعيد فتح المهمة.', 'Task reopened.'), start: T('بدأنا. المهمة الآن قيد التنفيذ.', 'Started. The task is now in progress.'), tomorrow: T('أُجّلت للغد.', 'Moved to tomorrow.') }[kind];
   toast(msg, { icon: kind === 'tomorrow' ? 'moon' : 'check', undo: async () => { Object.assign(t, prev); render(); try { upsert(S.tasks, await api.update('tasks', id, prev)); } catch (e) { /* ignore */ } } });
 }
 async function decide(id, status) {
@@ -948,13 +1049,13 @@ async function decide(id, status) {
     const patch = { status, ceo_note: note || null };
     Object.assign(a, patch); render();
     try { upsert(S.approvals, await api.update('approvals', id, patch)); }
-    catch (e) { Object.assign(a, prev); render(); toast('تعذّر حفظ القرار. أعد المحاولة.', { icon: 'alert' }); return; }
-    toast(status === 'approved' ? 'تمت الموافقة.' : status === 'rejected' ? 'تم الرفض.' : 'أُرسل الاستفسار للمديرة.', { icon: 'check', undo: async () => { Object.assign(a, { status: 'pending', ceo_note: prev.ceo_note }); render(); try { upsert(S.approvals, await api.update('approvals', id, { status: 'pending', ceo_note: prev.ceo_note })); } catch (e) { /* ignore */ } } });
+    catch (e) { Object.assign(a, prev); render(); toast(T('تعذّر حفظ القرار. أعد المحاولة.', "Couldn't save the decision. Try again."), { icon: 'alert' }); return; }
+    toast(status === 'approved' ? T('تمت الموافقة.', 'Approved.') : status === 'rejected' ? T('تم الرفض.', 'Rejected.') : T('أُرسل الاستفسار للمديرة.', 'Question sent to your assistant.'), { icon: 'check', undo: async () => { Object.assign(a, { status: 'pending', ceo_note: prev.ceo_note }); render(); try { upsert(S.approvals, await api.update('approvals', id, { status: 'pending', ceo_note: prev.ceo_note })); } catch (e) { /* ignore */ } } });
   };
   if (status === 'approved') return run(null);
-  openSheet(status === 'rejected' ? 'رفض الطلب' : 'استفسار عن الطلب', `<form class="form" data-form="decide"><p style="margin:0" class="muted">${esc(a.title)}</p>
-    <div class="field"><label for="dn">${status === 'rejected' ? 'سبب الرفض (اختياري)' : 'ما الذي تحتاج معرفته؟'}</label><textarea class="textarea" id="dn" name="note" ${status === 'info' ? 'required' : ''}></textarea></div>
-    <div class="form-actions"><button class="btn ${status === 'rejected' ? 'btn-danger' : 'btn-gold'}" type="submit" style="flex:1">${status === 'rejected' ? 'تأكيد الرفض' : 'إرسال الاستفسار'}</button></div></form>`,
+  openSheet(status === 'rejected' ? T('رفض الطلب', 'Reject request') : T('استفسار عن الطلب', 'Ask about request'), `<form class="form" data-form="decide"><p dir="auto" style="margin:0" class="muted">${esc(a.title)}</p>
+    <div class="field"><label for="dn">${status === 'rejected' ? T('سبب الرفض (اختياري)', 'Reason (optional)') : T('ما الذي تحتاج معرفته؟', 'What do you need to know?')}</label><textarea class="textarea" id="dn" name="note" dir="auto" ${status === 'info' ? 'required' : ''}></textarea></div>
+    <div class="form-actions"><button class="btn ${status === 'rejected' ? 'btn-danger' : 'btn-gold'}" type="submit" style="flex:1">${status === 'rejected' ? T('تأكيد الرفض', 'Confirm rejection') : T('إرسال الاستفسار', 'Send question')}</button></div></form>`,
   (el) => el.querySelector('form').addEventListener('submit', (e) => { e.preventDefault(); e.stopImmediatePropagation(); const note = formData(e.target).note; closeSheet(); run(note); }, true));
 }
 
@@ -964,67 +1065,66 @@ async function submitForm(form) {
   const btn = form.querySelector('[type=submit]'); if (btn) btn.disabled = true;
   try {
     if (kind === 'task') {
-      if (!v.title) throw new Error('اكتب عنوان المهمة.');
+      if (!v.title) throw new UserError(T('اكتب عنوان المهمة.', 'Enter a task title.'));
       const row = { title: v.title, details: v.details || null, company_id: v.company_id || null, priority: v.priority || 'normal', owner: v.owner || 'ceo', due_date: v.due_date || null, due_time: v.due_time || null };
       if (id) {
         if (v.status) { row.status = v.status; const old = S.tasks.find((t) => t.id === id); if (v.status === 'done' && old.status !== 'done') row.done_at = nowISO(); if (v.status !== 'done') row.done_at = null; if (v.status === 'doing' && !old.started_at) row.started_at = nowISO(); }
-        upsert(S.tasks, await api.update('tasks', id, row)); api.log(id, 'edit').catch(() => {}); toast('حُفظت التعديلات.', { icon: 'check' });
-      } else { const r = await api.insert('tasks', row); upsert(S.tasks, r); api.log(r.id, 'create').catch(() => {}); toast('أُضيفت المهمة.', { icon: 'check' }); }
+        upsert(S.tasks, await api.update('tasks', id, row)); api.log(id, 'edit').catch(() => {}); toast(T('حُفظت التعديلات.', 'Changes saved.'), { icon: 'check' });
+      } else { const r = await api.insert('tasks', row); upsert(S.tasks, r); api.log(r.id, 'create').catch(() => {}); toast(T('أُضيفت المهمة.', 'Task added.'), { icon: 'check' }); }
     } else if (kind === 'event') {
       const starts_at = `${v.date}T${v.start}:00+03:00`;
       const ends_at = v.end ? `${v.date}T${v.end}:00+03:00` : null;
-      if (ends_at && ends_at <= starts_at) throw new Error('وقت النهاية يجب أن يكون بعد وقت البداية.');
+      if (ends_at && ends_at <= starts_at) throw new UserError(T('وقت النهاية يجب أن يكون بعد وقت البداية.', 'End time must be after start time.'));
       const row = { title: v.title, kind: v.kind || 'meeting', starts_at, ends_at, company_id: v.company_id || null, location: v.location || null, meeting_url: v.meeting_url || null, notes: v.notes || null };
       upsert(S.events, id ? await api.update('events', id, row) : await api.insert('events', row));
       S.ui.calSel = v.date; S.ui.calMonth = v.date.slice(0, 7);
-      toast(id ? 'حُفظ الموعد.' : 'أُضيف الموعد إلى التقويم.', { icon: 'cal' });
+      toast(id ? T('حُفظ الموعد.', 'Event saved.') : T('أُضيف الموعد إلى التقويم.', 'Event added to the calendar.'), { icon: 'cal' });
     } else if (kind === 'approval') {
       const amount = v.amount ? Number(String(v.amount).replace(/[,\s]/g, '')) : null;
-      if (v.amount && !Number.isFinite(amount)) throw new Error('اكتب المبلغ بالأرقام فقط.');
+      if (v.amount && !Number.isFinite(amount)) throw new UserError(T('اكتب المبلغ بالأرقام فقط.', 'Enter the amount in digits only.'));
       const row = { title: v.title, details: v.details || null, company_id: v.company_id || null, amount, currency: v.currency || 'SAR', urgency: v.urgency || 'normal' };
       upsert(S.approvals, id ? await api.update('approvals', id, row) : await api.insert('approvals', row));
-      toast(id ? 'حُفظ الطلب.' : 'أُرسل الطلب للمدير.', { icon: 'stamp' });
+      toast(id ? T('حُفظ الطلب.', 'Request saved.') : T('أُرسل الطلب للمدير.', 'Request sent to the CEO.'), { icon: 'stamp' });
     } else if (kind === 'report') {
       const row = { summary: v.summary || null, accomplished: v.accomplished || null, pending: v.pending || null, blockers: v.blockers || null, mood: v.mood || 'good' };
       if (!id) row.report_date = todayKey();
       const r = id ? await api.update('reports', id, row) : await api.insert('reports', row);
       upsert(S.reports, r); S.reports.sort((a, b) => (a.report_date < b.report_date ? 1 : -1));
-      toast(id ? 'حُفظ التقرير.' : 'أُرسل التقرير للمدير.', { icon: 'doc' });
+      toast(id ? T('حُفظ التقرير.', 'Report saved.') : T('أُرسل التقرير للمدير.', 'Report sent to the CEO.'), { icon: 'doc' });
     } else if (kind === 'company') {
-      const row = { name: v.name, short: v.short || null, color: v.color };
+      const row = { name: v.name, short: v.short || null, name_en: v.name_en || null, short_en: v.short_en || null, color: v.color };
       if (id) row.archived = v.archived === 'true';
       else row.sort = (Math.max(0, ...S.companies.map((c) => c.sort || 0)) + 10);
       upsert(S.companies, id ? await api.update('companies', id, row) : await api.insert('companies', row));
       S.companies.sort((a, b) => a.sort - b.sort);
-      toast('حُفظت الجهة.', { icon: 'check' });
+      toast(T('حُفظت الجهة.', 'Company saved.'), { icon: 'check' });
     } else if (kind === 'profile') {
-      const r = await api.update('profiles', S.profile.id, { full_name: v.full_name || null });
-      Object.assign(S.profile, r); upsert(S.profiles, r); toast('حُفظ الاسم.', { icon: 'check' }); render(); return;
+      const r = await api.update('profiles', S.profile.id, { full_name: v.full_name || null, name_en: v.name_en || null });
+      Object.assign(S.profile, r); upsert(S.profiles, r); toast(T('حُفظ الاسم.', 'Name saved.'), { icon: 'check' }); render(); return;
     } else if (kind === 'ea') {
-      if (!/^\S+@\S+\.\S+$/.test(v.email || '')) throw new Error('اكتب بريداً إلكترونياً صحيحاً.');
+      if (!/^\S+@\S+\.\S+$/.test(v.email || '')) throw new UserError(T('اكتب بريداً إلكترونياً صحيحاً.', 'Enter a valid email address.'));
       const code = await api.rpc('set_ea_email', { p_email: v.email, p_name: v.name });
       S.invite = { email: v.email.toLowerCase(), name: v.name, code, accepted: false };
-      toast('الدعوة جاهزة. أرسلها عبر واتساب أو البريد.', { icon: 'check' }); render(); return;
+      toast(T('الدعوة جاهزة. أرسلها عبر واتساب أو البريد.', 'Invite ready. Send it by WhatsApp or email.'), { icon: 'check' }); render(); return;
     }
     closeSheet(); render();
   } catch (e) {
-    if (err) err.textContent = e.message && /[\u0600-\u06FF]/.test(e.message) ? e.message : 'تعذّر الحفظ. تحقق من الاتصال وأعد المحاولة.';
-    else toast('تعذّر الحفظ. تحقق من الاتصال وأعد المحاولة.', { icon: 'alert' });
+    const msg = e instanceof UserError ? e.message : T('تعذّر الحفظ. تحقق من الاتصال وأعد المحاولة.', "Couldn't save. Check your connection and try again.");
+    if (err) err.textContent = msg; else toast(msg, { icon: 'alert' });
     console.error(e);
   } finally { if (btn) btn.disabled = false; }
 }
 
 async function removeItem(table, id, label) {
   if (!confirmInline(label)) return;
-  try { await api.remove(table, id); S[table] = S[table].filter((x) => x.id !== id); closeSheet(); render(); toast('حُذف.', { icon: 'trash' }); }
-  catch (e) { toast('تعذّر الحذف. أعد المحاولة.', { icon: 'alert' }); }
+  try { await api.remove(table, id); S[table] = S[table].filter((x) => x.id !== id); closeSheet(); render(); toast(T('حُذف.', 'Deleted.'), { icon: 'trash' }); }
+  catch (e) { toast(T('تعذّر الحذف. أعد المحاولة.', "Couldn't delete. Try again."), { icon: 'alert' }); }
 }
 const pendingDelete = new Map();
 function confirmInline(label) {
-  // first press arms the button, second press within 4s confirms
-  const key = label; const t = pendingDelete.get(key);
-  if (t && Date.now() - t < 4000) { pendingDelete.delete(key); return true; }
-  pendingDelete.set(key, Date.now()); toast(`اضغط زر الحذف مرة أخرى لحذف ${label} نهائياً.`, { icon: 'alert' }); return false;
+  const t = pendingDelete.get(label);
+  if (t && Date.now() - t < 4000) { pendingDelete.delete(label); return true; }
+  pendingDelete.set(label, Date.now()); toast(T(`اضغط زر الحذف مرة أخرى لحذف ${label} نهائياً.`, `Press delete again to permanently delete this ${label}.`), { icon: 'alert' }); return false;
 }
 
 /* ------------------------------------------------------------------ notifications */
@@ -1037,13 +1137,18 @@ function toggleNotif(open = !S.ui.notifOpen) {
   } else render();
 }
 const NIC = { task_new: 'list', task_done: 'check', task_started: 'play', task_postponed: 'moon', approval_new: 'stamp', approval_decided: 'stamp', report_new: 'doc', event_new: 'cal' };
+const NTITLE = () => ({ task_new: T('مهمة جديدة', 'New task'), task_done: T('تم إنجاز مهمة', 'Task completed'), task_started: T('بدأ العمل على مهمة', 'Task started'), task_postponed: T('تأجيل مهمة', 'Task postponed'), approval_new: T('طلب موافقة جديد', 'New approval request'), report_new: T('تقرير يومي جديد', 'New daily report'), event_new: T('موعد جديد في التقويم', 'New calendar event') });
+function notifTitle(n) {
+  if (n.kind === 'approval_decided') return isAr() ? n.title : ({ 'تمت الموافقة': 'Approved', 'تم الرفض': 'Rejected', 'مطلوب توضيح': 'More info needed' }[n.title] || 'Request updated');
+  return NTITLE()[n.kind] || n.title;
+}
 function renderNotifPanel() {
   document.querySelector('.notif-panel')?.remove();
   const el = document.createElement('div');
   el.className = 'notif-panel';
-  el.innerHTML = `<header><b>التنبيهات</b><button class="icon-btn" data-act="notif-toggle" aria-label="إغلاق">${ic('x')}</button></header>
-    ${S.notifications.length ? S.notifications.slice(0, 40).map((n) => `<button class="notif ${n.read_at ? '' : 'unread'}" data-act="notif-open" data-link="${esc(n.link || '')}"><span class="ic">${ic(NIC[n.kind] || 'bell')}</span><span style="flex:1;min-width:0"><b>${esc(n.title)}</b><span>${esc(n.body || '')}</span><time>${relTime(n.created_at)}</time></span></button>`).join('')
-      : '<p class="dim" style="padding:8px 10px;margin:0">لا تنبيهات بعد. ستظهر هنا عند إضافة مهمة أو طلب أو تقرير.</p>'}`;
+  el.innerHTML = `<header><b>${T('التنبيهات', 'Alerts')}</b><button class="icon-btn" data-act="notif-toggle" aria-label="${T('إغلاق', 'Close')}">${ic('x')}</button></header>
+    ${S.notifications.length ? S.notifications.slice(0, 40).map((n) => `<button class="notif ${n.read_at ? '' : 'unread'}" data-act="notif-open" data-link="${esc(n.link || '')}"><span class="ic">${ic(NIC[n.kind] || 'bell')}</span><span style="flex:1;min-width:0"><b>${esc(notifTitle(n))}</b><span dir="auto">${esc(n.body || '')}</span><time>${relTime(n.created_at)}</time></span></button>`).join('')
+      : `<p class="dim" style="padding:8px 10px;margin:0">${T('لا تنبيهات بعد. ستظهر هنا عند إضافة مهمة أو طلب أو تقرير.', 'No alerts yet. They appear here when a task, request or report is added.')}</p>`}`;
   document.body.appendChild(el);
 }
 function openLink(link) {
@@ -1055,19 +1160,37 @@ function openLink(link) {
   else if (type === 'event') { const e = S.events.find((x) => x.id === id); if (e) { S.ui.calSel = dKey(new Date(e.starts_at)); S.ui.calMonth = S.ui.calSel.slice(0, 7); } location.hash = '#/calendar'; }
 }
 
-/* ------------------------------------------------------------------ toast */
+/* ------------------------------------------------------------------ toast + banner */
 function toast(text, { icon = 'check', undo } = {}) {
   const el = document.createElement('div'); el.className = 'toast'; el.setAttribute('role', 'status');
-  el.innerHTML = `${ic(icon)}<span style="flex:1">${esc(text)}</span>${undo ? '<button>تراجع</button>' : ''}`;
+  el.innerHTML = `${ic(icon)}<span style="flex:1">${esc(text)}</span>${undo ? `<button>${T('تراجع', 'Undo')}</button>` : ''}`;
   if (undo) el.querySelector('button').onclick = () => { el.remove(); undo(); };
   $('#toasts').appendChild(el);
   setTimeout(() => el.remove(), undo ? 6000 : 3800);
 }
+function banner(n) {
+  const el = document.createElement('button'); el.className = 'alert-banner'; el.type = 'button';
+  el.innerHTML = `<span class="ab-ic">${ic(NIC[n.kind] || 'bell')}</span><span class="ab-txt"><b>${esc(n.kind === 'summary' ? n.title : notifTitle(n))}</b><span dir="auto">${esc(n.body || '')}</span></span><span class="ab-x" aria-hidden="true">${ic('x')}</span>`;
+  el.onclick = (e) => { el.remove(); if (e.target.closest('.ab-x')) return; if (n.kind === 'summary') toggleNotif(true); else openLink(n.link); };
+  $('#alerts').appendChild(el);
+  setTimeout(() => el.classList.add('out'), 7000);
+  setTimeout(() => el.remove(), 7600);
+}
 
 /* ------------------------------------------------------------------ events */
+function setLang(l) {
+  LANG = l; try { localStorage.setItem('lang', l); } catch (e) { /* ignore */ }
+  applyLang();
+  closeSheet(); document.querySelector('.notif-panel')?.remove(); S.ui.notifOpen = false;
+  if (S.profile) render(); else renderAuth(S.ui.authMode || 'login');
+}
 const H = {
   'sheet-close': () => closeSheet(),
   'quick-add': () => quickAdd(),
+  'lang': () => setLang(isAr() ? 'en' : 'ar'),
+  'lang-set': (el) => setLang(el.dataset.v),
+  'sound-set': (el) => { Sound.setEnabled(el.dataset.v === 'on'); if (el.dataset.v === 'on') Sound.play(true); render(); },
+  'sound-test': () => Sound.play(true),
   'new-task': (el) => taskSheet(null, { owner: el.dataset.owner, company: el.dataset.company ?? (S.ui.filter.company !== 'all' && route().id === 'tasks' ? S.ui.filter.company : ''), due: el.dataset.due === '0' ? todayKey() : undefined }),
   'new-event': (el) => eventSheet(null, el.dataset.date),
   'new-approval': () => approvalSheet(),
@@ -1078,12 +1201,12 @@ const H = {
   'task-reopen': (el) => taskAction(el.dataset.id, 'reopen'),
   'task-start': (el) => taskAction(el.dataset.id, 'start'),
   'task-tomorrow': (el) => taskAction(el.dataset.id, 'tomorrow'),
-  'task-delete': (el) => removeItem('tasks', el.dataset.id, 'المهمة'),
+  'task-delete': (el) => removeItem('tasks', el.dataset.id, T('المهمة', 'task')),
   'ev-open': (el) => eventSheet(S.events.find((e) => e.id === el.dataset.id)),
-  'ev-delete': (el) => removeItem('events', el.dataset.id, 'الموعد'),
+  'ev-delete': (el) => removeItem('events', el.dataset.id, T('الموعد', 'event')),
   'appr-decide': (el) => decide(el.dataset.id, el.dataset.v),
   'appr-edit': (el) => approvalSheet(S.approvals.find((a) => a.id === el.dataset.id)),
-  'appr-delete': (el) => removeItem('approvals', el.dataset.id, 'الطلب'),
+  'appr-delete': (el) => removeItem('approvals', el.dataset.id, T('الطلب', 'request')),
   'appr-resubmit': (el) => approvalSheet(S.approvals.find((a) => a.id === el.dataset.id)),
   'appr-tab': (el) => { S.ui.apprTab = el.dataset.v; render(); },
   'today-scope': (el) => { S.ui.todayScope = el.dataset.v; render(); },
@@ -1098,9 +1221,9 @@ const H = {
   'notif-toggle': () => toggleNotif(),
   'notif-open': (el) => openLink(el.dataset.link),
   'co-new': () => companySheet(),
-  'invite-copy': async () => { try { await navigator.clipboard.writeText(inviteMsg(S.invite)); toast('نُسخت الدعوة مع الرابط. الصقها في أي محادثة.', { icon: 'link' }); } catch (e) { toast('تعذّر النسخ. انسخ الرابط من الخانة يدوياً.', { icon: 'alert' }); } },
-  'ea-reset': () => { S.invite = null; render(); },
   'co-edit': (el) => companySheet(S.companies.find((c) => c.id === el.dataset.id)),
+  'invite-copy': async () => { try { await navigator.clipboard.writeText(inviteMsg(S.invite)); toast(T('نُسخت الدعوة مع الرابط. الصقها في أي محادثة.', 'Invite copied with its link. Paste it into any chat.'), { icon: 'link' }); } catch (e) { toast(T('تعذّر النسخ. انسخ الرابط من الخانة يدوياً.', "Couldn't copy. Copy the link from the box instead."), { icon: 'alert' }); } },
+  'ea-reset': () => { S.invite = null; render(); },
   'logout': async () => { if (DEMO) { location.href = location.pathname; return; } await sb.auth.signOut(); location.hash = ''; location.reload(); },
 };
 document.addEventListener('click', (e) => {
@@ -1118,7 +1241,7 @@ document.addEventListener('click', (e) => {
   }
   if (S.ui.notifOpen && !e.target.closest('.notif-panel')) toggleNotif(false);
 });
-document.addEventListener('submit', (e) => { const f = e.target.closest('form[data-form]'); if (!f || f.dataset.form === 'decide') return; e.preventDefault(); if (f.closest('.auth')) return; submitForm(f); });
+document.addEventListener('submit', (e) => { const f = e.target.closest('form[data-form]'); if (!f || f.dataset.form === 'decide') return; e.preventDefault(); submitForm(f); });
 document.addEventListener('input', (e) => {
   if (e.target.id === 'taskSearch') { S.ui.filter.q = e.target.value; const g = $('#taskGroups'); if (g) g.innerHTML = taskGroupsHTML(); }
   if (e.target.name === 'due_date') { const q = e.target.form?.querySelector('[data-pick="_q"]'); q?.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === e.target.value)); }
@@ -1128,36 +1251,42 @@ window.addEventListener('hashchange', () => { closeSheet(); render(); window.scr
 /* ------------------------------------------------------------------ auth */
 function authErr(e) {
   const m = (e?.message || '').toLowerCase();
-  if (m.includes('invalid login')) return 'البريد أو كلمة المرور غير صحيحة.';
-  if (m.includes('not confirmed')) return 'لم يُؤكَّد البريد بعد. افتح رسالة التأكيد في بريدك ثم سجّل الدخول.';
-  if (m.includes('already registered') || m.includes('already been registered')) return 'لهذا البريد حساب. سجّل الدخول بكلمة المرور.';
-  if (m.includes('database error') || m.includes('not_allowed') || m.includes('not allowed')) return 'هذا البريد غير مصرّح له بدخول المكتب.';
-  if (m.includes('password') && (m.includes('6') || m.includes('8') || m.includes('weak') || m.includes('short'))) return 'كلمة المرور ضعيفة. استخدم 8 أحرف على الأقل تجمع حروفاً وأرقاماً.';
-  if (m.includes('rate') || m.includes('too many') || m.includes('security purposes')) return 'محاولات كثيرة. انتظر دقيقة ثم أعد المحاولة.';
-  if (m.includes('same password') || m.includes('different from the old')) return 'اختر كلمة مرور مختلفة عن السابقة.';
-  return 'تعذّر الاتصال. تحقق من الإنترنت وأعد المحاولة.';
+  if (m.includes('invalid login')) return T('البريد أو كلمة المرور غير صحيحة.', 'Wrong email or password.');
+  if (m.includes('not confirmed')) return T('لم يُؤكَّد البريد بعد. افتح رسالة التأكيد في بريدك ثم سجّل الدخول.', 'Email not confirmed yet. Open the confirmation email, then sign in.');
+  if (m.includes('already registered') || m.includes('already been registered')) return T('لهذا البريد حساب. سجّل الدخول بكلمة المرور.', 'This email already has an account. Sign in with your password.');
+  if (m.includes('database error') || m.includes('not_allowed') || m.includes('not allowed')) return T('هذا البريد غير مصرّح له بدخول المكتب.', 'This email is not allowed into the office.');
+  if (m.includes('password') && (m.includes('6') || m.includes('8') || m.includes('weak') || m.includes('short'))) return T('كلمة المرور ضعيفة. استخدم 8 أحرف على الأقل تجمع حروفاً وأرقاماً.', 'Password too weak. Use at least 8 characters mixing letters and numbers.');
+  if (m.includes('rate') || m.includes('too many') || m.includes('security purposes')) return T('محاولات كثيرة. انتظر دقيقة ثم أعد المحاولة.', 'Too many attempts. Wait a minute and try again.');
+  if (m.includes('same password') || m.includes('different from the old')) return T('اختر كلمة مرور مختلفة عن السابقة.', 'Choose a password different from the old one.');
+  return T('تعذّر الاتصال. تحقق من الإنترنت وأعد المحاولة.', "Couldn't connect. Check your internet and try again.");
 }
 function renderAuth(mode = 'login', msg = '') {
-  const titles = { login: ['أهلاً بعودتك', 'سجّل الدخول إلى مكتبك'], signup: ['أول دخول', 'ضع كلمة المرور لحسابك المعتمد'], reset: ['استعادة كلمة المرور', 'نرسل لك رابطاً لتعيين كلمة جديدة'], newpass: ['كلمة مرور جديدة', 'اختر كلمة المرور الجديدة'],
-    invite: [`أهلاً${S.inviteInfo?.name ? ' ' + S.inviteInfo.name : ''}`, 'دُعيتِ إلى المكتب التنفيذي. ضعي كلمة مرور لحسابك لتبدئي العمل'] };
+  S.ui.authMode = mode;
+  const titles = {
+    login: [T('أهلاً بعودتك', 'Welcome back'), T('سجّل الدخول إلى مكتبك', 'Sign in to your office')],
+    signup: [T('أول دخول', 'First sign-in'), T('ضع كلمة المرور لحسابك المعتمد', 'Set the password for your approved account')],
+    reset: [T('استعادة كلمة المرور', 'Reset password'), T('نرسل لك رابطاً لتعيين كلمة جديدة', "We'll email you a link to set a new one")],
+    newpass: [T('كلمة مرور جديدة', 'New password'), T('اختر كلمة المرور الجديدة', 'Choose your new password')],
+    invite: [`${T('أهلاً', 'Welcome')}${S.inviteInfo?.name ? ' ' + S.inviteInfo.name : ''}`, T('دُعيتِ إلى المكتب التنفيذي. ضعي كلمة مرور لحسابك لتبدئي العمل', "You've been invited to the Executive Office. Set a password to get started")],
+  };
   const [t, sub] = titles[mode];
-  const pw = (name, ac, label = 'كلمة المرور') => `<div class="field"><label for="${name}">${label}</label><div class="pw-wrap"><input class="input" id="${name}" name="${name}" type="password" required minlength="8" autocomplete="${ac}" style="direction:ltr;text-align:right"><button type="button" data-pw aria-label="إظهار كلمة المرور">${ic('eye')}</button></div></div>`;
-  const email = `<div class="field"><label for="em">البريد الإلكتروني</label><input class="input" id="em" name="email" type="email" required autocomplete="email" style="direction:ltr;text-align:right" ${mode === 'invite' ? `value="${esc(S.inviteInfo?.email || '')}" readonly` : ''}></div>`;
+  const pw = (name, ac, label = T('كلمة المرور', 'Password')) => `<div class="field"><label for="${name}">${label}</label><div class="pw-wrap"><input class="input ltr-field" id="${name}" name="${name}" type="password" required minlength="8" autocomplete="${ac}"><button type="button" data-pw aria-label="${T('إظهار كلمة المرور', 'Show password')}">${ic('eye')}</button></div></div>`;
+  const email = `<div class="field"><label for="em">${T('البريد الإلكتروني', 'Email')}</label><input class="input ltr-field" id="em" name="email" type="email" required autocomplete="email" ${mode === 'invite' ? `value="${esc(S.inviteInfo?.email || '')}" readonly` : ''}></div>`;
   const body = {
-    login: `${email}${pw('password', 'current-password')}<button class="btn btn-gold btn-block" type="submit">دخول</button>
-      <div class="auth-alt"><button type="button" data-mode="signup">أول دخول؟ أنشئ كلمة المرور</button><button type="button" data-mode="reset">نسيت كلمة المرور</button></div>`,
-    signup: `${email}${pw('password', 'new-password')}${pw('password2', 'new-password', 'أعد كتابة كلمة المرور')}<button class="btn btn-gold btn-block" type="submit">إنشاء كلمة المرور والدخول</button>
-      <div class="auth-alt"><button type="button" data-mode="login">لدي كلمة مرور، أريد الدخول</button></div>`,
-    reset: `${email}<button class="btn btn-gold btn-block" type="submit">أرسل رابط الاستعادة</button><div class="auth-alt"><button type="button" data-mode="login">العودة لتسجيل الدخول</button></div>`,
-    newpass: `${pw('password', 'new-password')}${pw('password2', 'new-password', 'أعد كتابة كلمة المرور')}<button class="btn btn-gold btn-block" type="submit">حفظ كلمة المرور</button>`,
-    invite: `${email}${pw('password', 'new-password', 'كلمة المرور (8 أحرف أو أكثر)')}${pw('password2', 'new-password', 'أعيدي كتابة كلمة المرور')}<button class="btn btn-gold btn-block" type="submit">إنشاء الحساب والدخول</button>
-      <div class="auth-alt"><button type="button" data-mode="login">لدي حساب، أريد الدخول</button></div>`,
+    login: `${email}${pw('password', 'current-password')}<button class="btn btn-gold btn-block" type="submit">${T('دخول', 'Sign in')}</button>
+      <div class="auth-alt"><button type="button" data-mode="signup">${T('أول دخول؟ أنشئ كلمة المرور', 'First time? Set your password')}</button><button type="button" data-mode="reset">${T('نسيت كلمة المرور', 'Forgot password')}</button></div>`,
+    signup: `${email}${pw('password', 'new-password')}${pw('password2', 'new-password', T('أعد كتابة كلمة المرور', 'Repeat password'))}<button class="btn btn-gold btn-block" type="submit">${T('إنشاء كلمة المرور والدخول', 'Set password and sign in')}</button>
+      <div class="auth-alt"><button type="button" data-mode="login">${T('لدي كلمة مرور، أريد الدخول', 'I have a password, sign in')}</button></div>`,
+    reset: `${email}<button class="btn btn-gold btn-block" type="submit">${T('أرسل رابط الاستعادة', 'Send reset link')}</button><div class="auth-alt"><button type="button" data-mode="login">${T('العودة لتسجيل الدخول', 'Back to sign in')}</button></div>`,
+    newpass: `${pw('password', 'new-password')}${pw('password2', 'new-password', T('أعد كتابة كلمة المرور', 'Repeat password'))}<button class="btn btn-gold btn-block" type="submit">${T('حفظ كلمة المرور', 'Save password')}</button>`,
+    invite: `${email}${pw('password', 'new-password', T('كلمة المرور (8 أحرف أو أكثر)', 'Password (8+ characters)'))}${pw('password2', 'new-password', T('أعيدي كتابة كلمة المرور', 'Repeat password'))}<button class="btn btn-gold btn-block" type="submit">${T('إنشاء الحساب والدخول', 'Create account and sign in')}</button>
+      <div class="auth-alt"><button type="button" data-mode="login">${T('لدي حساب، أريد الدخول', 'I have an account, sign in')}</button></div>`,
   }[mode];
   $('#app').innerHTML = `<div class="auth"><div class="auth-card">
     <div class="auth-mark">${brandMark('')}</div>
-    <h1>${t}</h1><p class="sub">${sub}</p>
+    <h1>${esc(t)}</h1><p class="sub">${sub}</p>
     <form class="auth-box form" data-auth="${mode}" novalidate>${body}<p class="err" data-err>${esc(msg)}</p></form>
-    <p class="auth-foot">ceo.masterglobaltrade.com</p></div></div>`;
+    <p class="auth-foot"><button type="button" class="link-btn" data-act="lang">${isAr() ? 'English' : 'العربية'}</button><span>ceo.masterglobaltrade.com</span></p></div></div>`;
   const form = $('form[data-auth]');
   form.addEventListener('click', (e) => {
     const m = e.target.closest('[data-mode]'); if (m) return renderAuth(m.dataset.mode);
@@ -1167,9 +1296,9 @@ function renderAuth(mode = 'login', msg = '') {
     e.preventDefault();
     const v = formData(form); const err = form.querySelector('[data-err]'); const btn = form.querySelector('[type=submit]');
     err.textContent = '';
-    if (v.email !== undefined && !/^\S+@\S+\.\S+$/.test(v.email)) { err.textContent = 'اكتب بريداً إلكترونياً صحيحاً.'; return; }
-    if (v.password !== undefined && v.password.length < 8) { err.textContent = 'كلمة المرور 8 أحرف على الأقل.'; return; }
-    if (v.password2 !== undefined && v.password !== v.password2) { err.textContent = 'كلمتا المرور غير متطابقتين.'; return; }
+    if (v.email !== undefined && !/^\S+@\S+\.\S+$/.test(v.email)) { err.textContent = T('اكتب بريداً إلكترونياً صحيحاً.', 'Enter a valid email address.'); return; }
+    if (v.password !== undefined && v.password.length < 8) { err.textContent = T('كلمة المرور 8 أحرف على الأقل.', 'Password must be at least 8 characters.'); return; }
+    if (v.password2 !== undefined && v.password !== v.password2) { err.textContent = T('كلمتا المرور غير متطابقتين.', "Passwords don't match."); return; }
     btn.disabled = true;
     try {
       if (mode === 'login') {
@@ -1177,16 +1306,16 @@ function renderAuth(mode = 'login', msg = '') {
         await enter(data.session);
       } else if (mode === 'signup' || mode === 'invite') {
         const { data: ok, error: e1 } = await sb.rpc('email_allowed', { p_email: v.email }); if (e1) throw e1;
-        if (!ok) { err.textContent = 'هذا البريد غير مصرّح له بدخول المكتب.'; return; }
+        if (!ok) { err.textContent = T('هذا البريد غير مصرّح له بدخول المكتب.', 'This email is not allowed into the office.'); return; }
         const { data, error } = await sb.auth.signUp({ email: v.email, password: v.password, options: { emailRedirectTo: location.origin + location.pathname } }); if (error) throw error;
         if (data.session) await enter(data.session);
-        else renderAuth('login', 'أرسلنا رابط تأكيد إلى بريدك. افتحه ثم سجّل الدخول.');
+        else renderAuth('login', T('أرسلنا رابط تأكيد إلى بريدك. افتحه ثم سجّل الدخول.', 'We sent a confirmation link to your email. Open it, then sign in.'));
       } else if (mode === 'reset') {
         const { error } = await sb.auth.resetPasswordForEmail(v.email, { redirectTo: location.origin + location.pathname }); if (error) throw error;
-        renderAuth('login', 'إن كان البريد معتمداً فستصلك رسالة خلال دقائق.');
+        renderAuth('login', T('إن كان البريد معتمداً فستصلك رسالة خلال دقائق.', "If the email is approved, you'll get a message within minutes."));
       } else if (mode === 'newpass') {
         const { error } = await sb.auth.updateUser({ password: v.password }); if (error) throw error;
-        S.recovery = false; const { data } = await sb.auth.getSession(); toast('حُفظت كلمة المرور الجديدة.', { icon: 'check' }); await enter(data.session);
+        S.recovery = false; const { data } = await sb.auth.getSession(); toast(T('حُفظت كلمة المرور الجديدة.', 'New password saved.'), { icon: 'check' }); await enter(data.session);
       }
     } catch (ex) { err.textContent = authErr(ex); console.error(ex); }
     finally { btn.disabled = false; }
@@ -1199,20 +1328,21 @@ async function enter(session) {
   renderLoading();
   S.user = session.user;
   try { await loadData(); }
-  catch (e) { console.error(e); return renderAuth('login', 'تعذّر تحميل بيانات المكتب. أعد المحاولة.'); }
-  if (!S.profile) { await sb.auth.signOut(); return renderAuth('login', 'هذا الحساب غير مصرّح له بدخول المكتب.'); }
+  catch (e) { console.error(e); return renderAuth('login', T('تعذّر تحميل بيانات المكتب. أعد المحاولة.', "Couldn't load the office data. Try again.")); }
+  if (!S.profile) { await sb.auth.signOut(); return renderAuth('login', T('هذا الحساب غير مصرّح له بدخول المكتب.', 'This account is not allowed into the office.')); }
   if (params.has('invite')) history.replaceState(null, '', location.pathname + location.hash);
   subscribe();
   start();
 }
 function start() {
   render();
+  // alerts that arrived while the office was closed: one chime, one banner
+  setTimeout(() => alertNew(S.notifications, { summary: true }), 700);
   const key = 'review:' + todayKey();
-  if (isCEO() && reviewList().length && !sessionStorage.getItem(key) && !localStorage.getItem(key)) {
+  if (isCEO() && reviewList().length && !localStorage.getItem(key)) {
     try { localStorage.setItem(key, '1'); } catch (e) { /* ignore */ }
     setTimeout(startReview, 900);
   }
-  // re-render at day change & to refresh relative times
   setInterval(() => { if (!sheetEl) render(); }, 5 * 60 * 1000);
 }
 
@@ -1233,7 +1363,7 @@ async function boot() {
   if (code) {
     const { data } = await sb.rpc('invite_info', { p_code: code });
     if (data && data.email) { S.inviteInfo = data; return renderAuth('invite'); }
-    return renderAuth('login', 'رابط الدعوة غير صالح أو سبق استخدامه. سجّلي الدخول بكلمة المرور.');
+    return renderAuth('login', T('رابط الدعوة غير صالح أو سبق استخدامه. سجّلي الدخول بكلمة المرور.', 'This invite link is invalid or already used. Sign in with your password.'));
   }
   renderAuth('login');
 }
