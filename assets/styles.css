@@ -388,6 +388,9 @@ h1,h2,h3,h4{margin:0;font-weight:700}
 .loading .ridge-front{animation:draw 1.6s var(--ease) infinite alternate}
 
 /* ---------- Settings ---------- */
+.invite-actions{display:grid;gap:8px;margin-top:12px}
+.invite-actions .btn{width:100%}
+.invite-nudge{border-color:var(--line-gold);background:radial-gradient(120% 120% at 100% 0%,rgba(201,162,75,.14),transparent 60%),linear-gradient(180deg,rgba(37,32,25,.78),rgba(28,24,20,.78))}
 .set-list{display:grid;gap:8px}
 .set-item{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:16px;background:var(--basalt-2);border:1px solid var(--line)}
 .set-item .sw{width:28px;height:28px;border-radius:9px;background:var(--c);flex:none;box-shadow:inset 0 0 0 1px rgba(255,255,255,.15)}

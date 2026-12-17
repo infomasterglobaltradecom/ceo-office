@@ -147,7 +147,10 @@ function sbApi() {
         sb.from('approvals').select('*').order('created_at', { ascending: false }).limit(300),
         sb.from('notifications').select('*').order('created_at', { ascending: false }).limit(60),
       ]);
-      return { profile: chk(me), profiles: chk(profiles), companies: chk(companies), tasks: chk(tasks), events: chk(events), reports: chk(reports), approvals: chk(approvals), notifications: chk(notifications) };
+      const profile = chk(me);
+      let invite = null;
+      if (profile?.role === 'ceo') { const r = await sb.rpc('get_ea_invite'); invite = r.error ? null : r.data; }
+      return { profile, invite, profiles: chk(profiles), companies: chk(companies), tasks: chk(tasks), events: chk(events), reports: chk(reports), approvals: chk(approvals), notifications: chk(notifications) };
     },
     async insert(t, row) { return chk(await sb.from(t).insert(row).select().single()); },
     async update(t, id, patch) { return chk(await sb.from(t).update(patch).eq('id', id).select().single()); },
@@ -163,13 +166,13 @@ function demoApi() {
   const db = demoSeed();
   const me = db.profiles.find((p) => p.role === role);
   return {
-    async loadAll() { return { profile: me, ...JSON.parse(JSON.stringify({ profiles: db.profiles, companies: db.companies, tasks: db.tasks, events: db.events, reports: db.reports, approvals: db.approvals, notifications: db.notifications.filter((n) => n.recipient === me.id) })) }; },
+    async loadAll() { return { profile: me, ...JSON.parse(JSON.stringify({ profiles: params.has('noea') ? db.profiles.filter((p) => p.role !== 'ea') : db.profiles, companies: db.companies, tasks: db.tasks, events: db.events, reports: db.reports, approvals: db.approvals, notifications: db.notifications.filter((n) => n.recipient === me.id) })) }; },
     async insert(t, row) { const r = { id: uid(), created_at: nowISO(), ...row }; if (t === 'tasks') Object.assign(r, { postpone_count: 0, status: r.status || 'todo', created_by: me.id }); if (t === 'approvals') { r.status = 'pending'; r.requested_by = me.id; } if (t === 'reports') r.created_by = me.id; db[t].push(r); return { ...r }; },
     async update(t, id, patch) { const r = db[t].find((x) => x.id === id); Object.assign(r, patch); if (t === 'approvals' && patch.status) r.decided_at = nowISO(); return { ...r }; },
     async remove(t, id) { db[t] = db[t].filter((x) => x.id !== id); },
     async log() {},
     async readAll() { db.notifications.forEach((n) => { if (n.recipient === me.id) n.read_at = n.read_at || nowISO(); }); },
-    async rpc(name) { if (name === 'set_ea_email') return true; return true; },
+    async rpc(name) { if (name === 'set_ea_email') return 'demo' + Math.random().toString(16).slice(2, 14); return null; },
   };
 }
 
@@ -237,7 +240,7 @@ let api = API;
 
 async function loadData() {
   const d = await api.loadAll();
-  S.profile = d.profile; S.profiles = d.profiles || [];
+  S.profile = d.profile; S.profiles = d.profiles || []; S.invite = d.invite || null;
   for (const k of TABLES) S[k] = d[k] || [];
   S.notifications.sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
   if (S.ui.filter.owner == null) S.ui.filter.owner = isCEO() ? 'mine' : 'all';
@@ -583,7 +586,7 @@ function viewToday() {
   return `${hero}
     <div class="today-grid">
       <div class="stack">${apprBlock}${overdueBlock}${todayBlock}${soonBlock}</div>
-      <div class="stack">${evBlock}${repBlock}${pulseBlock}</div>
+      <div class="stack">${isCEO() && !eaProfile() ? `<section class="panel invite-nudge"><div class="panel-head"><h2 class="h-section">${S.invite?.code ? 'الدعوة بانتظار المديرة' : 'ادعُ المديرة التنفيذية'}</h2></div><p class="muted" style="margin:0 0 12px;font-size:14px">${S.invite?.code ? 'أُنشئت الدعوة ولم تدخل بعد. يمكنك إعادة إرسالها.' : 'رابط دعوة واحد ترسله لها، فتضع كلمة مرورها وتبدأ ترتيب مهامك.'}</p><a class="btn btn-line btn-block" href="#/settings">${ic('users')}${S.invite?.code ? 'عرض الدعوة' : 'إنشاء الدعوة'}</a></section>` : ''}${evBlock}${repBlock}${pulseBlock}</div>
     </div>`;
 }
 
@@ -726,15 +729,38 @@ function viewSettings() {
             <div class="field"><span class="lbl">البريد</span><div class="input" style="direction:ltr;text-align:right;color:var(--sand)">${esc(S.profile.email)}</div></div>
             <div class="form-actions"><button class="btn btn-line" type="submit">حفظ الاسم</button><button class="btn btn-ghost" type="button" data-act="logout">${ic('out')}تسجيل الخروج</button></div>
           </form></section>
-        ${isCEO() ? `<section class="panel"><div class="panel-head"><h2 class="h-section">المديرة التنفيذية</h2></div>
-          ${ea ? `<p style="margin:0 0 10px">${esc(ea.full_name || '')} <span class="dim" style="direction:ltr;display:inline-block">${esc(ea.email)}</span></p><p class="dim" style="margin:0;font-size:13.5px">حسابها مفعّل.</p>`
-            : `<p class="muted" style="margin:0 0 12px;font-size:14px">أدخل بريدها، ثم تفتح الموقع وتختار «أول دخول» لتضع كلمة مرورها بنفسها.</p>
-          <form class="form" data-form="ea"><div class="field"><label for="ean">اسمها</label><input class="input" id="ean" name="name" required></div><div class="field"><label for="eae">بريدها</label><input class="input" id="eae" name="email" type="email" required style="direction:ltr;text-align:right"></div><div class="form-actions"><button class="btn btn-gold" type="submit">اعتماد البريد</button></div></form>`}
-        </section>` : ''}
+        ${isCEO() ? eaPanelHTML() : ''}
         <section class="panel"><div class="panel-head"><h2 class="h-section">على شاشة الجوال</h2></div>
           <p class="muted" style="margin:0;font-size:14px">في آيفون: افتح الموقع في سفاري، اضغط زر المشاركة، ثم «إضافة إلى الشاشة الرئيسية». في أندرويد: من قائمة كروم اختر «إضافة إلى الشاشة الرئيسية». بعدها يفتح المكتب كتطبيق مستقل.</p></section>
       </div>
     </div>`;
+}
+
+const inviteLink = (code) => `${location.origin}${location.pathname}?invite=${code}`;
+function inviteMsg(inv) {
+  return `مرحباً${inv.name ? ' ' + inv.name : ''}،\nأدعوكِ للانضمام إلى المكتب التنفيذي لترتيب المهام والمواعيد والموافقات والتقرير اليومي.\nافتحي الرابط التالي وضعي كلمة المرور لحسابك:\n${inviteLink(inv.code)}`;
+}
+function eaPanelHTML() {
+  const ea = eaProfile(), inv = S.invite;
+  let body;
+  if (ea) {
+    body = `<p style="margin:0 0 6px;font-weight:600">${esc(ea.full_name || 'المديرة التنفيذية')}</p><p class="dim" style="margin:0 0 10px;direction:ltr;text-align:right">${esc(ea.email)}</p><span class="status-chip st-approved">قبلت الدعوة وحسابها مفعّل</span>`;
+  } else if (inv && inv.code) {
+    const msg = inviteMsg(inv);
+    body = `<p style="margin:0 0 4px;font-weight:600">${esc(inv.name || 'المديرة التنفيذية')}</p><p class="dim" style="margin:0 0 12px;direction:ltr;text-align:right">${esc(inv.email)}</p>
+      <span class="status-chip st-pending">الدعوة جاهزة — بانتظار أن تفتح الرابط</span>
+      <div class="field" style="margin-top:14px"><span class="lbl">رابط الدعوة</span><input class="input" readonly value="${esc(inviteLink(inv.code))}" style="direction:ltr;text-align:left;font-size:13px" onclick="this.select()"></div>
+      <div class="invite-actions">
+        <a class="btn btn-gold" href="https://wa.me/?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">${ic('phone')}إرسال عبر واتساب</a>
+        <a class="btn btn-line" href="mailto:${encodeURIComponent(inv.email)}?subject=${encodeURIComponent('دعوة للمكتب التنفيذي')}&body=${encodeURIComponent(msg)}">${ic('doc')}إرسال بالبريد</a>
+        <button class="btn btn-ghost" data-act="invite-copy">${ic('link')}نسخ الدعوة</button>
+      </div>
+      <button class="link-btn" data-act="ea-reset" style="margin-top:8px">دعوة بريد آخر</button>`;
+  } else {
+    body = `<p class="muted" style="margin:0 0 12px;font-size:14px">اكتب اسمها وبريدها، فيُنشأ لها رابط دعوة ترسله عبر واتساب أو البريد. تفتح الرابط وتضع كلمة مرورها بنفسها، ولا يدخل غيرها به.</p>
+      <form class="form" data-form="ea"><div class="field"><label for="ean">اسمها</label><input class="input" id="ean" name="name" required></div><div class="field"><label for="eae">بريدها</label><input class="input" id="eae" name="email" type="email" required style="direction:ltr;text-align:right"></div><p class="err" data-err></p><div class="form-actions"><button class="btn btn-gold" type="submit">${ic('users')}إنشاء الدعوة</button></div></form>`;
+  }
+  return `<section class="panel" id="ea-panel"><div class="panel-head"><h2 class="h-section">المديرة التنفيذية</h2></div>${body}</section>`;
 }
 
 /* ------------------------------------------------------------------ sheets */
@@ -975,8 +1001,10 @@ async function submitForm(form) {
       const r = await api.update('profiles', S.profile.id, { full_name: v.full_name || null });
       Object.assign(S.profile, r); upsert(S.profiles, r); toast('حُفظ الاسم.', { icon: 'check' }); render(); return;
     } else if (kind === 'ea') {
-      await api.rpc('set_ea_email', { p_email: v.email, p_name: v.name });
-      toast('اعتُمد بريد المديرة. يمكنها الآن إنشاء كلمة مرورها من شاشة الدخول.', { icon: 'check' }); return;
+      if (!/^\S+@\S+\.\S+$/.test(v.email || '')) throw new Error('اكتب بريداً إلكترونياً صحيحاً.');
+      const code = await api.rpc('set_ea_email', { p_email: v.email, p_name: v.name });
+      S.invite = { email: v.email.toLowerCase(), name: v.name, code, accepted: false };
+      toast('الدعوة جاهزة. أرسلها عبر واتساب أو البريد.', { icon: 'check' }); render(); return;
     }
     closeSheet(); render();
   } catch (e) {
@@ -1070,6 +1098,8 @@ const H = {
   'notif-toggle': () => toggleNotif(),
   'notif-open': (el) => openLink(el.dataset.link),
   'co-new': () => companySheet(),
+  'invite-copy': async () => { try { await navigator.clipboard.writeText(inviteMsg(S.invite)); toast('نُسخت الدعوة مع الرابط. الصقها في أي محادثة.', { icon: 'link' }); } catch (e) { toast('تعذّر النسخ. انسخ الرابط من الخانة يدوياً.', { icon: 'alert' }); } },
+  'ea-reset': () => { S.invite = null; render(); },
   'co-edit': (el) => companySheet(S.companies.find((c) => c.id === el.dataset.id)),
   'logout': async () => { if (DEMO) { location.href = location.pathname; return; } await sb.auth.signOut(); location.hash = ''; location.reload(); },
 };
@@ -1108,10 +1138,11 @@ function authErr(e) {
   return 'تعذّر الاتصال. تحقق من الإنترنت وأعد المحاولة.';
 }
 function renderAuth(mode = 'login', msg = '') {
-  const titles = { login: ['أهلاً بعودتك', 'سجّل الدخول إلى مكتبك'], signup: ['أول دخول', 'ضع كلمة المرور لحسابك المعتمد'], reset: ['استعادة كلمة المرور', 'نرسل لك رابطاً لتعيين كلمة جديدة'], newpass: ['كلمة مرور جديدة', 'اختر كلمة المرور الجديدة'] };
+  const titles = { login: ['أهلاً بعودتك', 'سجّل الدخول إلى مكتبك'], signup: ['أول دخول', 'ضع كلمة المرور لحسابك المعتمد'], reset: ['استعادة كلمة المرور', 'نرسل لك رابطاً لتعيين كلمة جديدة'], newpass: ['كلمة مرور جديدة', 'اختر كلمة المرور الجديدة'],
+    invite: [`أهلاً${S.inviteInfo?.name ? ' ' + S.inviteInfo.name : ''}`, 'دُعيتِ إلى المكتب التنفيذي. ضعي كلمة مرور لحسابك لتبدئي العمل'] };
   const [t, sub] = titles[mode];
   const pw = (name, ac, label = 'كلمة المرور') => `<div class="field"><label for="${name}">${label}</label><div class="pw-wrap"><input class="input" id="${name}" name="${name}" type="password" required minlength="8" autocomplete="${ac}" style="direction:ltr;text-align:right"><button type="button" data-pw aria-label="إظهار كلمة المرور">${ic('eye')}</button></div></div>`;
-  const email = `<div class="field"><label for="em">البريد الإلكتروني</label><input class="input" id="em" name="email" type="email" required autocomplete="email" style="direction:ltr;text-align:right"></div>`;
+  const email = `<div class="field"><label for="em">البريد الإلكتروني</label><input class="input" id="em" name="email" type="email" required autocomplete="email" style="direction:ltr;text-align:right" ${mode === 'invite' ? `value="${esc(S.inviteInfo?.email || '')}" readonly` : ''}></div>`;
   const body = {
     login: `${email}${pw('password', 'current-password')}<button class="btn btn-gold btn-block" type="submit">دخول</button>
       <div class="auth-alt"><button type="button" data-mode="signup">أول دخول؟ أنشئ كلمة المرور</button><button type="button" data-mode="reset">نسيت كلمة المرور</button></div>`,
@@ -1119,6 +1150,8 @@ function renderAuth(mode = 'login', msg = '') {
       <div class="auth-alt"><button type="button" data-mode="login">لدي كلمة مرور، أريد الدخول</button></div>`,
     reset: `${email}<button class="btn btn-gold btn-block" type="submit">أرسل رابط الاستعادة</button><div class="auth-alt"><button type="button" data-mode="login">العودة لتسجيل الدخول</button></div>`,
     newpass: `${pw('password', 'new-password')}${pw('password2', 'new-password', 'أعد كتابة كلمة المرور')}<button class="btn btn-gold btn-block" type="submit">حفظ كلمة المرور</button>`,
+    invite: `${email}${pw('password', 'new-password', 'كلمة المرور (8 أحرف أو أكثر)')}${pw('password2', 'new-password', 'أعيدي كتابة كلمة المرور')}<button class="btn btn-gold btn-block" type="submit">إنشاء الحساب والدخول</button>
+      <div class="auth-alt"><button type="button" data-mode="login">لدي حساب، أريد الدخول</button></div>`,
   }[mode];
   $('#app').innerHTML = `<div class="auth"><div class="auth-card">
     <div class="auth-mark">${brandMark('')}</div>
@@ -1142,7 +1175,7 @@ function renderAuth(mode = 'login', msg = '') {
       if (mode === 'login') {
         const { data, error } = await sb.auth.signInWithPassword({ email: v.email, password: v.password }); if (error) throw error;
         await enter(data.session);
-      } else if (mode === 'signup') {
+      } else if (mode === 'signup' || mode === 'invite') {
         const { data: ok, error: e1 } = await sb.rpc('email_allowed', { p_email: v.email }); if (e1) throw e1;
         if (!ok) { err.textContent = 'هذا البريد غير مصرّح له بدخول المكتب.'; return; }
         const { data, error } = await sb.auth.signUp({ email: v.email, password: v.password, options: { emailRedirectTo: location.origin + location.pathname } }); if (error) throw error;
@@ -1168,6 +1201,7 @@ async function enter(session) {
   try { await loadData(); }
   catch (e) { console.error(e); return renderAuth('login', 'تعذّر تحميل بيانات المكتب. أعد المحاولة.'); }
   if (!S.profile) { await sb.auth.signOut(); return renderAuth('login', 'هذا الحساب غير مصرّح له بدخول المكتب.'); }
+  if (params.has('invite')) history.replaceState(null, '', location.pathname + location.hash);
   subscribe();
   start();
 }
@@ -1194,7 +1228,14 @@ async function boot() {
   });
   const { data: { session } } = await sb.auth.getSession();
   if (S.recovery) return;
-  if (session) await enter(session); else renderAuth('login');
+  if (session) return enter(session);
+  const code = params.get('invite');
+  if (code) {
+    const { data } = await sb.rpc('invite_info', { p_code: code });
+    if (data && data.email) { S.inviteInfo = data; return renderAuth('invite'); }
+    return renderAuth('login', 'رابط الدعوة غير صالح أو سبق استخدامه. سجّلي الدخول بكلمة المرور.');
+  }
+  renderAuth('login');
 }
 boot();
 
