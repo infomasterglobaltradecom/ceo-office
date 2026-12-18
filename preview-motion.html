@@ -40,7 +40,6 @@
   /* option C: drifting contour lines */
   .m-contours .pv-contours{opacity:1;animation:drift 40s linear infinite}
   @keyframes drift{from{transform:translateY(0)}to{transform:translateY(-50%)}}
-  @media (prefers-reduced-motion:reduce){.m-sheen .pv-nav a.on::after,.m-breathe .pv-nav a svg,.m-contours .pv-contours{animation:none}}
   @media (max-width:640px){.pv-main{display:none}.pv-side{width:100%}}
 </style>
 </head>
@@ -73,7 +72,7 @@
     </aside>
     <div class="pv-main">محتوى الصفحة</div>
   </div>
-  <p class="pv-note">كل الحركات تتوقف تلقائياً عند من فعّل في جهازه خيار «تقليل الحركة».</p>
+  <p class="pv-note">جهازك مضبوط على «تقليل الحركة»، لذلك أظهرت الحركة هنا رغم ذلك. في الموقع سيكون لها زر تشغيل وإيقاف في الإعدادات.</p>
 </main>
 
 <script>
@@ -137,7 +136,6 @@
     peakS = peaks.map((q) => { let best = 0, bd = 1e9; for (let t = 0; t <= L; t += 2) { const pt = frontPath.getPointAtLength(t); const d = Math.abs(pt.x - q.x) + Math.abs(pt.y - q.y) * .3; if (d < bd) { bd = d; best = t; } } return best; });
   }
   function dropPath(R, t) { let d = ''; for (let i = 0; i <= 48; i++) { const a = i / 48 * Math.PI * 2; const r = R * (1 + .12 * Math.sin(3 * a + t * 1.5) + .06 * Math.sin(5 * a - t * 1.05) + .03 * Math.sin(7 * a + t * .7)); d += (i ? 'L' : 'M') + (Math.cos(a) * r).toFixed(2) + ',' + (Math.sin(a) * r).toFixed(2); } return d + 'Z'; }
-  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const DUR = 26000;
   function frame(now) {
     const dt = Math.min(64, now - last); last = now; const t = now / 1000;
@@ -155,11 +153,10 @@
     const trail = $('#trailPath');
     if (mode === 'trail') { const tl = L * .07; trail.setAttribute('opacity', (.85 * edge).toFixed(2)); trail.setAttribute('stroke-dasharray', `${tl} ${L + tl}`); trail.setAttribute('stroke-dashoffset', (-s).toFixed(1)); }
     else trail.setAttribute('opacity', '0');
-    if (!reduce) requestAnimationFrame(frame);
+    requestAnimationFrame(frame);
   }
   draw();
   requestAnimationFrame(frame);
-  if (reduce) frame(performance.now());
   let lastNarrow = innerWidth < 760;
   addEventListener('resize', () => { const n = innerWidth < 760; if (n !== lastNarrow) { lastNarrow = n; draw(); } });
 
