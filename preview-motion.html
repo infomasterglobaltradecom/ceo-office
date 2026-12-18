@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>معاينة الحركة — المكتب التنفيذي</title>
+<link rel="stylesheet" href="assets/styles.css?v=3">
+<style>
+  .pv{max-width:1180px;margin:0 auto;padding:28px 20px 80px}
+  .pv-title{font-family:var(--display);font-size:30px;margin:0 0 4px;color:var(--ivory)}
+  .pv-sub{color:var(--sand);margin:0 0 22px}
+  .pv-label{font-family:var(--display);font-size:20px;color:var(--ivory);margin:30px 0 10px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+  .pv-label .seg{font-family:var(--body)}
+  .pv-note{color:var(--sand);font-size:14px;margin:8px 0 0}
+
+  /* traveler */
+  .traveler{position:absolute;left:0;top:0;width:34px;height:34px;margin:-17px 0 0 -17px;pointer-events:none;z-index:3;will-change:transform,opacity}
+  .traveler svg{width:34px;height:34px;overflow:visible}
+  .peak-ring{position:absolute;left:0;top:0;width:16px;height:16px;margin:-8px 0 0 -8px;border-radius:50%;border:1.2px solid rgba(235,203,126,.8);opacity:0;pointer-events:none;z-index:2}
+  .peak-ring.go{animation:ring 1.5s var(--ease) forwards}
+  @keyframes ring{0%{transform:scale(1);opacity:.75}100%{transform:scale(3.4);opacity:0}}
+
+  /* sidebar replica */
+  .pv-side-wrap{display:flex;gap:0;border-radius:24px;overflow:hidden;border:1px solid var(--line);background:linear-gradient(180deg,rgba(28,24,20,.9),rgba(20,17,14,.7));min-height:440px;position:relative}
+  .pv-side{position:relative;width:272px;flex:none;padding:26px 18px 20px;border-inline-end:1px solid var(--line);overflow:hidden;background:linear-gradient(180deg,rgba(28,24,20,.85),rgba(20,17,14,.6))}
+  .pv-side .brand{padding:0 8px 22px;position:relative;z-index:1}
+  .pv-nav{display:grid;gap:4px;position:relative;z-index:1}
+  .pv-nav a{position:relative;overflow:hidden;display:flex;align-items:center;gap:12px;height:46px;padding:0 14px;border-radius:14px;color:var(--sand);font-weight:500}
+  .pv-nav a svg{width:21px;height:21px;flex:none}
+  .pv-nav a.on{color:var(--gold-hi);background:linear-gradient(270deg,rgba(201,162,75,.16),rgba(201,162,75,.03));box-shadow:inset -3px 0 0 var(--gold)}
+  .pv-main{flex:1;padding:26px;color:var(--sand-dim);display:grid;place-items:center;font-size:14px}
+  .pv-contours{position:absolute;inset:0 0 auto 0;height:200%;pointer-events:none;opacity:0;transition:opacity .6s}
+  /* option A: sheen across the open tab */
+  .m-sheen .pv-nav a.on::after{content:"";position:absolute;top:0;bottom:0;width:55%;right:-60%;background:linear-gradient(270deg,transparent,rgba(235,203,126,.17),transparent);animation:sheen 7s ease-in-out infinite}
+  @keyframes sheen{0%,58%{right:-60%}100%{right:110%}}
+  /* option B: icons breathe in a slow wave */
+  .m-breathe .pv-nav a svg{animation:breathe 6s ease-in-out infinite;animation-delay:calc(var(--i) * .45s)}
+  @keyframes breathe{0%,70%,100%{opacity:.72;transform:none}35%{opacity:1;transform:scale(1.08)}}
+  /* option C: drifting contour lines */
+  .m-contours .pv-contours{opacity:1;animation:drift 40s linear infinite}
+  @keyframes drift{from{transform:translateY(0)}to{transform:translateY(-50%)}}
+  @media (prefers-reduced-motion:reduce){.m-sheen .pv-nav a.on::after,.m-breathe .pv-nav a svg,.m-contours .pv-contours{animation:none}}
+  @media (max-width:640px){.pv-main{display:none}.pv-side{width:100%}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><linearGradient id="bmg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#F6E3B0"/><stop offset=".55" stop-color="#C9A24B"/><stop offset="1" stop-color="#8A6A2A"/></linearGradient><radialGradient id="dropG" cx="40%" cy="35%" r="70%"><stop offset="0" stop-color="#FFF1C9"/><stop offset=".55" stop-color="#EBCB7E"/><stop offset="1" stop-color="#B88B35"/></radialGradient></defs></svg>
+<div id="backdrop" aria-hidden="true"></div>
+<main class="pv">
+  <h1 class="pv-title">معاينة الحركة</h1>
+  <p class="pv-sub">هذه صفحة معاينة فقط ولم يتغير شيء في الموقع. جرّب الخيارات ثم اختر من المحادثة.</p>
+
+  <div class="pv-label">1. القطرة الذهبية على خط الجبال
+    <div class="seg" id="ridgeSeg"><button class="on" data-v="calm">أ: سير هادئ</button><button data-v="trail">ب: مع أثر ضوئي</button><button data-v="peaks">ج: وقفة عند كل قمة</button></div>
+  </div>
+  <section class="hero" style="margin-top:0">
+    <div class="hero-head">
+      <h2 class="greet" style="font-size:40px">صباح الخير، د. سطام</h2>
+      <p class="summary">لديك <b>3 مهام متأخرة</b> و<b>4 مهام لليوم</b>، و<b>طلبان ينتظران قرارك</b>.</p>
+    </div>
+    <div class="ridge-wrap" id="ridgeWrap"></div>
+  </section>
+
+  <div class="pv-label">2. القائمة الجانبية
+    <div class="seg" id="navSeg"><button class="on" data-v="m-sheen">أ: لمعة على التبويب المفتوح</button><button data-v="m-breathe">ب: أيقونات تتنفس</button><button data-v="m-contours">ج: خطوط كنتورية تنساب</button></div>
+  </div>
+  <div class="pv-side-wrap m-sheen" id="sideWrap">
+    <aside class="pv-side">
+      <svg class="pv-contours" id="contours" viewBox="0 0 272 1000" preserveAspectRatio="none" aria-hidden="true"></svg>
+      <div class="brand" id="brandSlot"></div>
+      <nav class="pv-nav" id="pvNav"></nav>
+    </aside>
+    <div class="pv-main">محتوى الصفحة</div>
+  </div>
+  <p class="pv-note">كل الحركات تتوقف تلقائياً عند من فعّل في جهازه خيار «تقليل الحركة».</p>
+</main>
+
+<script>
+(function () {
+  const $ = (s) => document.querySelector(s);
+  const ic = (p) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
+  const I = {
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+    list: '<path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/>',
+    cal: '<rect x="3" y="4.5" width="18" height="16" rx="3"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/>',
+    stamp: '<path d="M9 13V9.5a3 3 0 1 1 6 0V13"/><path d="M4 17.5h16v2.5H4zM5 13h14l1 4.5H4z"/>',
+    doc: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/>',
+  };
+  $('#brandSlot').innerHTML = `<svg class="brand-mark" viewBox="0 0 48 48" aria-hidden="true"><rect x="1.5" y="1.5" width="45" height="45" rx="14" fill="#1C1814" stroke="url(#bmg)" stroke-opacity=".6"/><path d="M6 36 L16.5 21.5 L21.5 27.5 L28.5 15.5 L42 36" fill="none" stroke="url(#bmg)" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/><circle cx="35.5" cy="12.5" r="3" fill="url(#bmg)"/></svg><div class="brand-text"><b>المكتب التنفيذي</b><span>Master Global</span></div>`;
+  $('#pvNav').innerHTML = [['sun', 'اليوم', 1], ['list', 'المهام'], ['cal', 'التقويم'], ['stamp', 'الموافقات'], ['doc', 'التقارير']]
+    .map(([k, l, on], i) => `<a href="#" class="${on ? 'on' : ''}" style="--i:${i}" onclick="return false">${ic(I[k])}<span>${l}</span></a>`).join('');
+
+  // contour lines for option C
+  let cp = '';
+  const ring = (cx, cy, n, r0, dr, s) => { for (let k = 0; k < n; k++) { const r = r0 + k * dr; const pts = []; for (let i = 0; i <= 64; i++) { const a = i / 64 * Math.PI * 2; const rr = r * (1 + .13 * Math.sin(3 * a + s + k * .28) + .06 * Math.sin(5 * a - k * .2 + s)); pts.push((cx + Math.cos(a) * rr * 1.1).toFixed(1) + ',' + (cy + Math.sin(a) * rr).toFixed(1)); } cp += `<polyline points="${pts.join(' ')}" fill="none" stroke="rgba(201,162,75,${(.13 - k * .007).toFixed(3)})" stroke-width="${k % 4 ? .8 : 1.2}"/>`; } };
+  ring(220, 230, 12, 24, 22, 1.2); ring(40, 650, 11, 30, 24, 2.6); ring(230, 980, 10, 26, 22, 1.2);
+  $('#contours').innerHTML = cp;
+
+  // ridge (same drawing as the live site)
+  function hash(str) { let h = 2166136261; for (const c of str) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return (h >>> 0) / 4294967295; }
+  function smooth(pts, k = 1) { let d = `M${pts[0].x.toFixed(1)},${pts[0].y.toFixed(1)}`; for (let i = 0; i < pts.length - 1; i++) { const p0 = pts[i - 1] || pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] || p2; d += ` C${(p1.x + (p2.x - p0.x) / 6 * k).toFixed(1)},${(p1.y + (p2.y - p0.y) / 6 * k).toFixed(1)} ${(p2.x - (p3.x - p1.x) / 6 * k).toFixed(1)},${(p2.y - (p3.y - p1.y) / 6 * k).toFixed(1)} ${p2.x.toFixed(1)},${p2.y.toFixed(1)}`; } return d; }
+  const comps = [['جبال سبعة', 4, 1], ['أثر وحجر', 2, 1], ['ماستر جلوبال', 3, 0], ['سمارت تالنت', 1, 0], ['سبيدي فليت', 1, 0], ['أبدا', 1, 0], ['البوت', 1, 0], ['الأبحاث', 1, 1], ['شخصي', 1, 0]].map(([n, o, l], i) => ({ id: 'c' + i, n, open: o, late: l, i }));
+  let W, H = 230, base = H - 4, step, peaks, frontPath;
+  function draw() {
+    const narrow = innerWidth < 760;
+    W = narrow ? 560 : 1000; step = W / comps.length;
+    const hMin = narrow ? 30 : 44, hRange = narrow ? 70 : 116, max = 4;
+    peaks = comps.map((c) => { const x = W - step * (c.i + .5) + (hash(c.id) - .5) * step * .18; return { c, x, y: base - (hMin + c.open / max * hRange) - hash(c.id + 'y') * 10 }; }).sort((a, b) => a.x - b.x);
+    const layer = (pk, edge) => { const pts = [{ x: -10, y: base - edge }]; pk.forEach((p, j) => { const hg = base - p.y, r1 = hash(p.c.id + 'a' + edge), r2 = hash(p.c.id + 'b' + edge), r3 = hash(p.c.id + 'c' + edge); pts.push({ x: p.x - step * .3, y: p.y + hg * (.62 + r1 * .12) }, { x: p.x - step * (.17 + r2 * .04), y: p.y + hg * (.34 + r3 * .12) }, { x: p.x - step * .12, y: p.y + hg * (.3 + r1 * .06) }, { x: p.x - step * .05, y: p.y + hg * .1 }, { x: p.x, y: p.y }, { x: p.x + step * .06, y: p.y + hg * (.16 + r2 * .08) }, { x: p.x + step * (.12 + r3 * .04), y: p.y + hg * (.33 + r1 * .1) }, { x: p.x + step * (.17 + r3 * .04), y: p.y + hg * (.27 + r2 * .1) }, { x: p.x + step * .29, y: p.y + hg * (.66 + r3 * .1) }); if (j < pk.length - 1) pts.push({ x: (p.x + pk[j + 1].x) / 2, y: base - 12 - r2 * 16 }); }); pts.push({ x: W + 10, y: base - edge }); return smooth(pts, .62); };
+    const b1 = layer(peaks.map((p, j) => ({ ...p, x: p.x + step * .5, y: base - (base - peaks[(j + 3) % peaks.length].y) * .72 - 18 })), 30);
+    const b2 = layer(peaks.map((p, j) => ({ ...p, x: p.x - step * .28, y: base - (base - peaks[(j + 5) % peaks.length].y) * .92 - 26 })), 40);
+    const front = layer(peaks, 22);
+    const close = (d) => `${d} L${W + 10},${H + 5} L-10,${H + 5} Z`;
+    $('#ridgeWrap').innerHTML = `<div class="sun" style="left:18%"></div>
+      <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">
+        <defs><linearGradient id="rgStroke" x1="0" x2="1"><stop offset="0" stop-color="#8A6A2A"/><stop offset=".35" stop-color="#EBCB7E"/><stop offset=".7" stop-color="#C9A24B"/><stop offset="1" stop-color="#8A6A2A"/></linearGradient>
+        <linearGradient id="rgFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#C9A24B" stop-opacity=".34"/><stop offset=".55" stop-color="#7A5C24" stop-opacity=".16"/><stop offset="1" stop-color="#14110E" stop-opacity="0"/></linearGradient>
+        <linearGradient id="rgBack" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2C251D"/><stop offset="1" stop-color="#1A1612"/></linearGradient>
+        <linearGradient id="trailG" x1="0" x2="1"><stop offset="0" stop-color="#FFF1C9" stop-opacity="0"/><stop offset=".5" stop-color="#FFF1C9"/><stop offset="1" stop-color="#FFF1C9" stop-opacity="0"/></linearGradient></defs>
+        <path d="${close(b2)}" fill="url(#rgBack)" opacity=".7"/><path d="${b2}" fill="none" stroke="rgba(201,162,75,.16)" stroke-width="1" vector-effect="non-scaling-stroke"/>
+        <path d="${close(b1)}" fill="url(#rgBack)"/><path d="${b1}" fill="none" stroke="rgba(201,162,75,.28)" stroke-width="1.2" vector-effect="non-scaling-stroke"/>
+        <path d="${close(front)}" fill="url(#rgFill)"/>
+        <path id="frontPath" d="${front}" fill="none" stroke="url(#rgStroke)" stroke-width="2.2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
+        <path id="trailPath" d="${front}" fill="none" stroke="#FFF1C9" stroke-width="3" stroke-linecap="round" vector-effect="non-scaling-stroke" opacity="0"/>
+      </svg>
+      ${peaks.map((p) => `<span class="peak-label" style="right:${(W - p.x) / W * 100}%;top:${(p.y - 6) / H * 100}%">${p.c.late ? '<i></i>' : ''}<b>${p.c.open}</b><small>${p.c.n}</small></span>`).join('')}
+      <div class="peak-ring" id="peakRing"></div>
+      <div class="traveler" id="traveler"><svg viewBox="-17 -17 34 34"><circle r="13" fill="rgba(235,203,126,.14)" id="halo"/><circle r="7.5" fill="rgba(235,203,126,.18)"/><path id="drop" fill="url(#dropG)"/></svg></div>`;
+    frontPath = $('#frontPath');
+    setup();
+  }
+
+  let mode = 'calm', L = 0, s = 0, pause = 0, lastPeak = -1, peakS = [], last = performance.now();
+  function setup() {
+    L = frontPath.getTotalLength(); s = L; lastPeak = -1;
+    peakS = peaks.map((q) => { let best = 0, bd = 1e9; for (let t = 0; t <= L; t += 2) { const pt = frontPath.getPointAtLength(t); const d = Math.abs(pt.x - q.x) + Math.abs(pt.y - q.y) * .3; if (d < bd) { bd = d; best = t; } } return best; });
+  }
+  function dropPath(R, t) { let d = ''; for (let i = 0; i <= 48; i++) { const a = i / 48 * Math.PI * 2; const r = R * (1 + .12 * Math.sin(3 * a + t * 1.5) + .06 * Math.sin(5 * a - t * 1.05) + .03 * Math.sin(7 * a + t * .7)); d += (i ? 'L' : 'M') + (Math.cos(a) * r).toFixed(2) + ',' + (Math.sin(a) * r).toFixed(2); } return d + 'Z'; }
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const DUR = 26000;
+  function frame(now) {
+    const dt = Math.min(64, now - last); last = now; const t = now / 1000;
+    if (pause > 0) pause -= dt; else s -= L * dt / DUR;
+    if (s < 0) { s = L; lastPeak = -1; }
+    if (mode === 'peaks') peakS.forEach((ps, k) => { if (Math.abs(s - ps) < 3 && lastPeak !== k && pause <= 0) { pause = 1500; lastPeak = k; const r = $('#peakRing'); r.classList.remove('go'); void r.offsetWidth; r.classList.add('go'); } });
+    const p = frontPath.getPointAtLength(s);
+    const wrap = $('#ridgeWrap'); const w = wrap.clientWidth, h = wrap.clientHeight;
+    const px = p.x / W * w, py = p.y / H * h - 1;
+    const edge = Math.max(0, Math.min(1, s / 50, (L - s) / 50));
+    const tr = $('#traveler'); tr.style.transform = `translate(${px.toFixed(1)}px,${py.toFixed(1)}px)`; tr.style.opacity = edge.toFixed(2);
+    $('#drop').setAttribute('d', dropPath(6.6, t));
+    $('#halo').setAttribute('r', (12 + Math.sin(t * 1.8) * 1.6).toFixed(2));
+    const pr = $('#peakRing'); pr.style.transform = `translate(${px.toFixed(1)}px,${py.toFixed(1)}px)`;
+    const trail = $('#trailPath');
+    if (mode === 'trail') { const tl = L * .07; trail.setAttribute('opacity', (.85 * edge).toFixed(2)); trail.setAttribute('stroke-dasharray', `${tl} ${L + tl}`); trail.setAttribute('stroke-dashoffset', (-s).toFixed(1)); }
+    else trail.setAttribute('opacity', '0');
+    if (!reduce) requestAnimationFrame(frame);
+  }
+  draw();
+  requestAnimationFrame(frame);
+  if (reduce) frame(performance.now());
+  let lastNarrow = innerWidth < 760;
+  addEventListener('resize', () => { const n = innerWidth < 760; if (n !== lastNarrow) { lastNarrow = n; draw(); } });
+
+  $('#ridgeSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; mode = b.dataset.v; $('#ridgeSeg').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); });
+  $('#navSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; $('#navSeg').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); $('#sideWrap').className = 'pv-side-wrap ' + b.dataset.v; });
+
+  // backdrop contours (same as the site)
+  const BW = 1600, BH = 1000; let bp = '';
+  [{ x: 1380, y: 110, n: 15, r0: 36, dr: 30, s: 1.3 }, { x: 140, y: 930, n: 13, r0: 46, dr: 36, s: 2.7 }].forEach((c) => { for (let k = 0; k < c.n; k++) { const r = c.r0 + k * c.dr; const pts = []; for (let i = 0; i < 64; i++) { const a = i / 64 * Math.PI * 2; const rr = r * (1 + .13 * Math.sin(3 * a + c.s + k * .28) + .07 * Math.sin(5 * a - k * .21 + c.s * 2)); pts.push({ x: c.x + Math.cos(a) * rr * 1.12, y: c.y + Math.sin(a) * rr }); } pts.push(pts[0], pts[1], pts[2]); bp += `<path d="${smooth(pts)}" fill="none" stroke="rgba(201,162,75,${Math.max(.025, .11 - k * .006).toFixed(3)})" stroke-width="${k % 5 === 0 ? 1.4 : .9}"/>`; } });
+  $('#backdrop').innerHTML = `<svg viewBox="0 0 ${BW} ${BH}" preserveAspectRatio="xMidYMid slice">${bp}</svg>`;
+})();
+</script>
+</body>
+</html>
