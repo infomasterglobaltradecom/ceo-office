@@ -193,6 +193,51 @@ const Sound = {
 };
 ['pointerdown', 'keydown', 'touchend'].forEach((ev) => window.addEventListener(ev, () => Sound.unlock(), { passive: true }));
 
+/* ------------------------------------------------------------------ motion: gold circle on the ridge */
+const Motion = {
+  f: 0.97, pause: 0, lastPeak: -1, raf: 0, last: 0, ctx: null,
+  DUR: 85000,
+  enabled() { try { return localStorage.getItem('motion') !== 'off'; } catch (e) { return true; } },
+  setEnabled(on) { try { localStorage.setItem('motion', on ? 'on' : 'off'); } catch (e) { /* ignore */ } },
+  attach() {
+    const wrap = document.querySelector('.ridge-wrap');
+    if (!wrap || !this.enabled()) { this.stop(); return; }
+    const fp = wrap.querySelector('.rg-front');
+    if (!fp) { this.stop(); return; }
+    const L = fp.getTotalLength();
+    const peaks = (wrap.dataset.peaks || '').split(',').filter(Boolean).map((v) => v.split(':').map(Number));
+    const peakS = peaks.map(([x, y]) => { let best = 0, bd = 1e9; for (let t = 0; t <= L; t += 3) { const pt = fp.getPointAtLength(t); const d = Math.abs(pt.x - x) + Math.abs(pt.y - y) * 0.3; if (d < bd) { bd = d; best = t; } } return best; });
+    this.ctx = { wrap, fp, L, W: +wrap.dataset.w, H: +wrap.dataset.h, peakS, tr: wrap.querySelector('.rg-traveler'), tp: wrap.querySelector('.rg-trail'), tp2: wrap.querySelector('.rg-trail2'), pulse: wrap.querySelector('.rg-pulse') };
+    this.lastPeak = -1;
+    if (!this.raf) { this.last = performance.now(); this.raf = requestAnimationFrame((t) => this.frame(t)); }
+  },
+  stop() { if (this.raf) cancelAnimationFrame(this.raf); this.raf = 0; },
+  frame(now) {
+    const c = this.ctx;
+    if (!c || !c.wrap.isConnected) { this.raf = 0; return; }
+    const dt = Math.min(64, now - this.last); this.last = now;
+    const dir = isAr() ? -1 : 1; // Arabic: right to left, English: left to right
+    if (this.pause > 0) this.pause -= dt; else this.f += dir * dt / this.DUR;
+    if (this.f < 0) { this.f = 1; this.lastPeak = -1; }
+    if (this.f > 1) { this.f = 0; this.lastPeak = -1; }
+    const s = this.f * c.L;
+    if (this.pause <= 0) c.peakS.forEach((ps, k) => { if (this.lastPeak !== k && Math.abs(s - ps) < 2.5) { this.lastPeak = k; if (Math.random() < 0.45) this.pause = 1500 + Math.random() * 1700; } });
+    const p = c.fp.getPointAtLength(s);
+    const w = c.wrap.clientWidth, h = c.wrap.clientHeight;
+    const px = (p.x / c.W) * w, py = (p.y / c.H) * h - 1;
+    const edge = Math.max(0, Math.min(1, s / 60, (c.L - s) / 60));
+    c.tr.style.transform = `translate(${px.toFixed(1)}px,${py.toFixed(1)}px)`;
+    c.tr.style.opacity = edge.toFixed(2);
+    const k = ((now / 1000) % 2.5) / 2.5;
+    c.pulse.setAttribute('r', (5 + k * 12).toFixed(2)); c.pulse.setAttribute('opacity', (0.7 * (1 - k)).toFixed(2));
+    const tl = c.L * 0.05, tl2 = c.L * 0.13;
+    const off = (len) => (dir < 0 ? -s : -(s - len)).toFixed(1);
+    c.tp.setAttribute('opacity', (0.9 * edge).toFixed(2)); c.tp.setAttribute('stroke-dasharray', `${tl} ${c.L + tl}`); c.tp.setAttribute('stroke-dashoffset', off(tl));
+    c.tp2.setAttribute('opacity', (0.35 * edge).toFixed(2)); c.tp2.setAttribute('stroke-dasharray', `${tl2} ${c.L + tl2}`); c.tp2.setAttribute('stroke-dashoffset', off(tl2));
+    this.raf = requestAnimationFrame((t) => this.frame(t));
+  },
+};
+
 const chimedKey = () => 'chimed:' + (S.profile?.id || 'x');
 function chimedSet() { try { return new Set(JSON.parse(localStorage.getItem(chimedKey()) || '[]')); } catch (e) { return new Set(); } }
 function markChimed(ids) { const s = chimedSet(); ids.forEach((i) => s.add(String(i))); try { localStorage.setItem(chimedKey(), JSON.stringify([...s].slice(-400))); } catch (e) { /* ignore */ } }
@@ -426,11 +471,14 @@ function ridgeHTML(stats) {
     <path class="ridge-back" d="${close(b1)}" fill="url(#rgBack)"/>
     <path class="ridge-back" d="${b1}" fill="none" stroke="rgba(201,162,75,.28)" stroke-width="1.2" vector-effect="non-scaling-stroke"/>
     <path class="ridge-fill" d="${close(front)}" fill="url(#rgFill)"/>
-    <path class="ridge-front" d="${front}" fill="none" stroke="url(#rgStroke)" stroke-width="2.2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
+    <path class="ridge-front rg-front" d="${front}" fill="none" stroke="url(#rgStroke)" stroke-width="2.2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
+    <path class="rg-trail2" d="${front}" fill="none" stroke="#EBCB7E" stroke-width="3.2" stroke-linecap="round" opacity="0"/>
+    <path class="rg-trail" d="${front}" fill="none" stroke="#FFF1C9" stroke-width="3.4" stroke-linecap="round" opacity="0"/>
   </svg>`;
   const labels = peaks.map((p) => `<button class="peak-label" data-act="peak" data-id="${p.c.id}" style="right:${((W - p.x) / W) * 100}%;top:${((p.y - 6) / H) * 100}%;--i:${p.i}" aria-label="${esc(coLabel(p.c, false))}: ${p.open}">
       ${p.late ? '<i></i>' : ''}<b class="${p.open ? '' : 'zero'}">${p.open}</b><small>${esc(coLabel(p.c))}</small></button>`).join('');
-  return `<div class="ridge-wrap"><div class="sun" style="${isAr() ? 'left' : 'right'}:18%"></div>${svg}${labels}</div>`;
+  const traveler = `<div class="rg-traveler" aria-hidden="true"><svg viewBox="-22 -22 44 44"><circle class="rg-pulse" r="5" fill="none" stroke="#EBCB7E" stroke-width="1.1"/><circle r="5" fill="url(#coreG)"/></svg></div>`;
+  return `<div class="ridge-wrap" data-w="${W}" data-h="${H}" data-peaks="${peaks.map((p) => p.x.toFixed(1) + ':' + p.y.toFixed(1)).join(',')}"><div class="sun" style="${isAr() ? 'left' : 'right'}:18%"></div>${svg}${labels}${traveler}</div>`;
 }
 
 /* ------------------------------------------------------------------ derived */
@@ -528,6 +576,7 @@ function render() {
   render.last = r.id;
   if (S.ui.notifOpen) renderNotifPanel();
   if (r.id === 'reports' && isCEO()) markReportsSeen();
+  Motion.attach();
 }
 
 /* ------------------------------------------------------------------ components */
@@ -842,6 +891,9 @@ function viewSettings() {
           <p class="muted" style="margin:0 0 12px;font-size:14px">${T('نغمة هادئة مرة واحدة عند وصول مهمة أو طلب موافقة أو تقرير أو موعد جديد، مع تنبيه يظهر على الشاشة. لا تتكرر.', 'A calm tone, played once when a new task, approval request, report or event arrives, with an on-screen alert. It never repeats.')}</p>
           <div style="display:flex;flex-wrap:wrap;gap:10px"><div class="seg"><button class="${sOn ? 'on' : ''}" data-act="sound-set" data-v="on">${ic('volume')} ${T('مفعّل', 'On')}</button><button class="${!sOn ? 'on' : ''}" data-act="sound-set" data-v="off">${ic('mute')} ${T('صامت', 'Off')}</button></div>
           <button class="btn btn-line btn-sm" data-act="sound-test">${ic('bell')}${T('جرّب النغمة', 'Play sample')}</button></div></section>
+        <section class="panel"><div class="panel-head"><h2 class="h-section">${T('الحركة', 'Motion')}</h2></div>
+          <p class="muted" style="margin:0 0 12px;font-size:14px">${T('دائرة ذهبية تسير ببطء على خط الجبال في لوحة اليوم، ومعها ذيل ضوئي، وتقف أحياناً على القمم.', 'A gold circle moves slowly along the mountain line on Today, with a light trail, pausing now and then on a peak.')}</p>
+          <div class="seg"><button class="${Motion.enabled() ? 'on' : ''}" data-act="motion-set" data-v="on">${T('مفعّلة', 'On')}</button><button class="${!Motion.enabled() ? 'on' : ''}" data-act="motion-set" data-v="off">${T('متوقفة', 'Off')}</button></div></section>
         <section class="panel"><div class="panel-head"><h2 class="h-section">${T('الجهات', 'Companies')}</h2><button class="btn btn-gold btn-sm" data-act="co-new">${ic('plus')}${T('جهة جديدة', 'New company')}</button></div>
           <div class="set-list">${S.companies.map((c) => `<div class="set-item ${c.archived ? 'archived' : ''}" style="--c:${esc(c.color)}"><span class="sw"></span><b>${esc(coLabel(c, false))}${c.archived ? ` <span class="dim">(${T('مؤرشفة', 'archived')})</span>` : ''}</b><button class="icon-btn" data-act="co-edit" data-id="${c.id}" aria-label="${T('تعديل', 'Edit')}">${ic('edit')}</button></div>`).join('')}</div>
         </section>
@@ -1191,6 +1243,7 @@ const H = {
   'lang-set': (el) => setLang(el.dataset.v),
   'sound-set': (el) => { Sound.setEnabled(el.dataset.v === 'on'); if (el.dataset.v === 'on') Sound.play(true); render(); },
   'sound-test': () => Sound.play(true),
+  'motion-set': (el) => { Motion.setEnabled(el.dataset.v === 'on'); render(); },
   'new-task': (el) => taskSheet(null, { owner: el.dataset.owner, company: el.dataset.company ?? (S.ui.filter.company !== 'all' && route().id === 'tasks' ? S.ui.filter.company : ''), due: el.dataset.due === '0' ? todayKey() : undefined }),
   'new-event': (el) => eventSheet(null, el.dataset.date),
   'new-approval': () => approvalSheet(),
