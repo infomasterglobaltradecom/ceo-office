@@ -41,6 +41,7 @@
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
   <linearGradient id="bmg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#F6E3B0"/><stop offset=".55" stop-color="#C9A24B"/><stop offset="1" stop-color="#8A6A2A"/></linearGradient>
+  <linearGradient id="arrowG" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#9C7630"/><stop offset=".55" stop-color="#D9B25E"/><stop offset="1" stop-color="#FFF1C9"/></linearGradient>
   <linearGradient id="tearG" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#B88B35" stop-opacity=".45"/><stop offset=".5" stop-color="#E2BE6A"/><stop offset="1" stop-color="#FFF1C9"/></linearGradient>
   <radialGradient id="coreG" cx="38%" cy="35%" r="70%"><stop offset="0" stop-color="#FFF4D6"/><stop offset=".6" stop-color="#EBCB7E"/><stop offset="1" stop-color="#B88B35"/></radialGradient>
   <linearGradient id="rgStroke" x1="0" x2="1"><stop offset="0" stop-color="#8A6A2A"/><stop offset=".35" stop-color="#EBCB7E"/><stop offset=".7" stop-color="#C9A24B"/><stop offset="1" stop-color="#8A6A2A"/></linearGradient>
@@ -50,8 +51,8 @@
 <div id="backdrop" aria-hidden="true"></div>
 <main class="pv">
   <h1 class="pv-title">معاينة الحركة</h1>
-  <p class="pv-sub">صفحة معاينة فقط، والموقع لم يتغير. التعديل حسب طلبك: دمعة ذهبية، معها ذيل ضوئي، وأبطأ من قبل. سرعتان للمقارنة.</p>
-  <h2 class="pv-h">الدمعة على خط الجبال</h2>
+  <p class="pv-sub">صفحة معاينة فقط، والموقع لم يتغير. السهم الأوسط من شعار ماستر جلوبال باللون الذهبي، مع الذيل الضوئي والسرعة البطيئة. سرعتان للمقارنة.</p>
+  <h2 class="pv-h">السهم الذهبي على خط الجبال</h2>
   <div id="ridges"></div>
   <h2 class="pv-h">القائمة الجانبية</h2>
   <div class="sides" id="sides"></div>
@@ -63,10 +64,21 @@
   function smooth(pts, k = 1) { let d = `M${pts[0].x.toFixed(1)},${pts[0].y.toFixed(1)}`; for (let i = 0; i < pts.length - 1; i++) { const p0 = pts[i - 1] || pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] || p2; d += ` C${(p1.x + (p2.x - p0.x) / 6 * k).toFixed(1)},${(p1.y + (p2.y - p0.y) / 6 * k).toFixed(1)} ${(p2.x - (p3.x - p1.x) / 6 * k).toFixed(1)},${(p2.y - (p3.y - p1.y) / 6 * k).toFixed(1)} ${p2.x.toFixed(1)},${p2.y.toFixed(1)}`; } return d; }
   const comps = [['جبال سبعة', 4, 1], ['أثر وحجر', 2, 1], ['ماستر جلوبال', 3, 0], ['سمارت تالنت', 1, 0], ['سبيدي فليت', 1, 0], ['أبدا', 1, 0], ['البوت', 1, 0], ['الأبحاث', 1, 1], ['شخصي', 1, 0]].map(([n, o, l], i) => ({ id: 'c' + i, n, open: o, late: l, i }));
   function wavy(R, lobes, amp, phase) { let d = ''; for (let i = 0; i <= 72; i++) { const a = i / 72 * Math.PI * 2; const r = R + amp * Math.sin(lobes * a + phase); d += (i ? 'L' : 'M') + (Math.cos(a) * r).toFixed(2) + ',' + (Math.sin(a) * r).toFixed(2); } return d + 'Z'; }
-  const TEAR = `<path d="M-13,0 C-7.5,-1.2 -5.4,-5.4 0,-5.4 A5.4,5.4 0 1 1 0,5.4 C-5.4,5.4 -7.5,1.2 -13,0 Z" fill="url(#tearG)"/><circle cx="1.8" cy="-1.9" r="1.5" fill="rgba(255,250,235,.85)"/>`;
+  // middle arrow of the company logo, traced from the logo image, normalised so it points forward along +x
+  const ARROW = (() => {
+    const P = [[806, 147], [726, 517], [638, 415], [232, 508]];
+    const back = [(232 + 726) / 2, (508 + 517) / 2];
+    const ang = Math.atan2(147 - back[1], 806 - back[0]);
+    const cx = (806 + back[0]) / 2, cy = (147 + back[1]) / 2;
+    const sc = 28 / Math.hypot(806 - back[0], 147 - back[1]);
+    const c = Math.cos(-ang), sn = Math.sin(-ang);
+    const pts = P.map(([x, y]) => { const dx = x - cx, dy = y - cy; return [(dx * c - dy * sn) * sc, (dx * sn + dy * c) * sc]; });
+    return 'M' + pts.map((p) => p[0].toFixed(2) + ',' + p[1].toFixed(2)).join(' L') + ' Z';
+  })();
+  const ARROW_SVG = `<path d="${ARROW}" fill="url(#arrowG)" stroke="rgba(255,241,201,.55)" stroke-width=".6" stroke-linejoin="round"/>`;
   const OPTIONS = [
-    { name: 'دمعة ذهبية مع ذيل — هادئة', note: 'تقطع الخط كاملاً في 55 ثانية', dur: 55000, svg: TEAR },
-    { name: 'دمعة ذهبية مع ذيل — أبطأ', note: 'تقطع الخط كاملاً في 85 ثانية', dur: 85000, svg: TEAR },
+    { name: 'سهم ذهبي من الشعار مع ذيل — 55 ثانية', note: 'يقطع الخط كاملاً في 55 ثانية', dur: 55000, svg: ARROW_SVG },
+    { name: 'سهم ذهبي من الشعار مع ذيل — 85 ثانية', note: 'يقطع الخط كاملاً في 85 ثانية', dur: 85000, svg: ARROW_SVG },
   ];
   const inst = [];
   function build() {
@@ -113,7 +125,8 @@
       let target = Math.atan2((q.y - p.y) * sy, (q.x - p.x) * sx) * 180 / Math.PI;
       let d = ((target - R.ang + 540) % 360) - 180; R.ang += d * 0.12;
       const edge = Math.max(0, Math.min(1, R.s / 60, (R.L - R.s) / 60));
-      R.tr.style.transform = `translate(${px.toFixed(1)}px,${py.toFixed(1)}px) rotate(${R.ang.toFixed(1)}deg)`; R.tr.style.opacity = edge.toFixed(2);
+      const flip = Math.cos(R.ang * Math.PI / 180) < 0 ? ' scale(1,-1)' : '';
+      R.tr.style.transform = `translate(${px.toFixed(1)}px,${(py - 3).toFixed(1)}px) rotate(${R.ang.toFixed(1)}deg)${flip}`; R.tr.style.opacity = edge.toFixed(2);
       const tl = R.L * .05, tl2 = R.L * .13;
       R.tp.setAttribute('opacity', (.9 * edge).toFixed(2)); R.tp.setAttribute('stroke-dasharray', `${tl} ${R.L + tl}`); R.tp.setAttribute('stroke-dashoffset', (-R.s).toFixed(1));
       R.tp2.setAttribute('opacity', (.35 * edge).toFixed(2)); R.tp2.setAttribute('stroke-dasharray', `${tl2} ${R.L + tl2}`); R.tp2.setAttribute('stroke-dashoffset', (-R.s).toFixed(1));
