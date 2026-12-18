@@ -66,14 +66,20 @@
   function wavy(R, lobes, amp, phase) { let d = ''; for (let i = 0; i <= 72; i++) { const a = i / 72 * Math.PI * 2; const r = R + amp * Math.sin(lobes * a + phase); d += (i ? 'L' : 'M') + (Math.cos(a) * r).toFixed(2) + ',' + (Math.sin(a) * r).toFixed(2); } return d + 'Z'; }
   // middle arrow of the company logo, traced from the logo image, normalised so it points forward along +x
   const ARROW = (() => {
-    const P = [[806, 147], [726, 517], [638, 415], [232, 508]];
-    const back = [(232 + 726) / 2, (508 + 517) / 2];
-    const ang = Math.atan2(147 - back[1], 806 - back[0]);
-    const cx = (806 + back[0]) / 2, cy = (147 + back[1]) / 2;
-    const sc = 28 / Math.hypot(806 - back[0], 147 - back[1]);
+    // logo coordinates: tip, wing (barb), notch, tail wing
+    const TIP = [806, 147], WING = [726, 517], NOTCH = [638, 415], TAIL = [232, 508];
+    const back = [(TAIL[0] + WING[0]) / 2, (TAIL[1] + WING[1]) / 2];
+    const ang = Math.atan2(TIP[1] - back[1], TIP[0] - back[0]);
+    const cx = (TIP[0] + back[0]) / 2, cy = (TIP[1] + back[1]) / 2;
+    const sc = 28 / Math.hypot(TIP[0] - back[0], TIP[1] - back[1]);
     const c = Math.cos(-ang), sn = Math.sin(-ang);
-    const pts = P.map(([x, y]) => { const dx = x - cx, dy = y - cy; return [(dx * c - dy * sn) * sc, (dx * sn + dy * c) * sc]; });
-    return 'M' + pts.map((p) => p[0].toFixed(2) + ',' + p[1].toFixed(2)).join(' L') + ' Z';
+    const T = ([x, y]) => { const dx = x - cx, dy = y - cy; return [(dx * c - dy * sn) * sc, (dx * sn + dy * c) * sc]; };
+    const toward = (V, A, dist) => { const L = Math.hypot(A[0] - V[0], A[1] - V[1]); return [V[0] + (A[0] - V[0]) * dist / L, V[1] + (A[1] - V[1]) * dist / L]; };
+    const f = (p) => T(p).map((v) => v.toFixed(2)).join(',');
+    // soften only the two wing corners; the head stays sharp
+    const w1 = toward(WING, TIP, 46), w2 = toward(WING, NOTCH, 30);
+    const t1 = toward(TAIL, NOTCH, 60), t2 = toward(TAIL, TIP, 60);
+    return `M${f(TIP)} L${f(w1)} Q${f(WING)} ${f(w2)} L${f(NOTCH)} L${f(t1)} Q${f(TAIL)} ${f(t2)} Z`;
   })();
   const ARROW_SVG = `<path d="${ARROW}" fill="url(#arrowG)" stroke="rgba(255,241,201,.55)" stroke-width=".6" stroke-linejoin="round"/>`;
   const OPTIONS = [
