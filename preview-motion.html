@@ -41,7 +41,7 @@
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
   <linearGradient id="bmg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#F6E3B0"/><stop offset=".55" stop-color="#C9A24B"/><stop offset="1" stop-color="#8A6A2A"/></linearGradient>
-  <linearGradient id="arrowG" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#9C7630"/><stop offset=".55" stop-color="#D9B25E"/><stop offset="1" stop-color="#FFF1C9"/></linearGradient>
+  <linearGradient id="arrowG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#B8903F"/><stop offset=".6" stop-color="#D9B25E"/><stop offset="1" stop-color="#F1D28C"/></linearGradient>
   <linearGradient id="tearG" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#B88B35" stop-opacity=".45"/><stop offset=".5" stop-color="#E2BE6A"/><stop offset="1" stop-color="#FFF1C9"/></linearGradient>
   <radialGradient id="coreG" cx="38%" cy="35%" r="70%"><stop offset="0" stop-color="#FFF4D6"/><stop offset=".6" stop-color="#EBCB7E"/><stop offset="1" stop-color="#B88B35"/></radialGradient>
   <linearGradient id="rgStroke" x1="0" x2="1"><stop offset="0" stop-color="#8A6A2A"/><stop offset=".35" stop-color="#EBCB7E"/><stop offset=".7" stop-color="#C9A24B"/><stop offset="1" stop-color="#8A6A2A"/></linearGradient>
@@ -51,7 +51,7 @@
 <div id="backdrop" aria-hidden="true"></div>
 <main class="pv">
   <h1 class="pv-title">معاينة الحركة</h1>
-  <p class="pv-sub">صفحة معاينة فقط، والموقع لم يتغير. السهم الذهبي بعد التعديل: جناحان أنعم، 85 ثانية، ويقف أحياناً على القمم. وفي الأسفل حركات القائمة الجانبية، تعمل الآن.</p>
+  <p class="pv-sub">صفحة معاينة فقط، والموقع لم يتغير. سهم ذهبي ممتلئ وكل زواياه مستديرة، بحافة فاتحة ولمعة صغيرة على رأسه، مع الذيل الضوئي، 85 ثانية، ويقف أحياناً على القمم.</p>
   <h2 class="pv-h">السهم الذهبي على خط الجبال</h2>
   <div id="ridges"></div>
   <h2 class="pv-h">القائمة الجانبية</h2>
@@ -64,26 +64,28 @@
   function smooth(pts, k = 1) { let d = `M${pts[0].x.toFixed(1)},${pts[0].y.toFixed(1)}`; for (let i = 0; i < pts.length - 1; i++) { const p0 = pts[i - 1] || pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] || p2; d += ` C${(p1.x + (p2.x - p0.x) / 6 * k).toFixed(1)},${(p1.y + (p2.y - p0.y) / 6 * k).toFixed(1)} ${(p2.x - (p3.x - p1.x) / 6 * k).toFixed(1)},${(p2.y - (p3.y - p1.y) / 6 * k).toFixed(1)} ${p2.x.toFixed(1)},${p2.y.toFixed(1)}`; } return d; }
   const comps = [['جبال سبعة', 4, 1], ['أثر وحجر', 2, 1], ['ماستر جلوبال', 3, 0], ['سمارت تالنت', 1, 0], ['سبيدي فليت', 1, 0], ['أبدا', 1, 0], ['البوت', 1, 0], ['الأبحاث', 1, 1], ['شخصي', 1, 0]].map(([n, o, l], i) => ({ id: 'c' + i, n, open: o, late: l, i }));
   function wavy(R, lobes, amp, phase) { let d = ''; for (let i = 0; i <= 72; i++) { const a = i / 72 * Math.PI * 2; const r = R + amp * Math.sin(lobes * a + phase); d += (i ? 'L' : 'M') + (Math.cos(a) * r).toFixed(2) + ',' + (Math.sin(a) * r).toFixed(2); } return d + 'Z'; }
-  // middle arrow of the company logo, traced from the logo image, normalised so it points forward along +x
-  const ARROW = (() => {
-    // logo coordinates: tip, wing (barb), notch, tail wing
-    const TIP = [806, 147], WING = [726, 517], NOTCH = [638, 415], TAIL = [232, 508];
-    const back = [(TAIL[0] + WING[0]) / 2, (TAIL[1] + WING[1]) / 2];
-    const ang = Math.atan2(TIP[1] - back[1], TIP[0] - back[0]);
-    const cx = (TIP[0] + back[0]) / 2, cy = (TIP[1] + back[1]) / 2;
-    const sc = 28 / Math.hypot(TIP[0] - back[0], TIP[1] - back[1]);
-    const c = Math.cos(-ang), sn = Math.sin(-ang);
-    const T = ([x, y]) => { const dx = x - cx, dy = y - cy; return [(dx * c - dy * sn) * sc, (dx * sn + dy * c) * sc]; };
-    const toward = (V, A, dist) => { const L = Math.hypot(A[0] - V[0], A[1] - V[1]); return [V[0] + (A[0] - V[0]) * dist / L, V[1] + (A[1] - V[1]) * dist / L]; };
-    const f = (p) => T(p).map((v) => v.toFixed(2)).join(',');
-    // soften only the two wing corners; the head stays sharp
-    const w1 = toward(WING, TIP, 83), w2 = toward(WING, NOTCH, 54);
-    const t1 = toward(TAIL, NOTCH, 108), t2 = toward(TAIL, TIP, 108);
-    return `M${f(TIP)} L${f(w1)} Q${f(WING)} ${f(w2)} L${f(NOTCH)} L${f(t1)} Q${f(TAIL)} ${f(t2)} Z`;
-  })();
-  const ARROW_SVG = `<path d="${ARROW}" fill="url(#arrowG)" stroke="rgba(255,241,201,.55)" stroke-width=".6" stroke-linejoin="round"/>`;
+  // soft rounded arrow (shaft + head, every corner rounded), pointing forward along +x
+  function roundedPoly(pts, radii) {
+    const n = pts.length; let d = '';
+    for (let i = 0; i < n; i++) {
+      const P0 = pts[(i - 1 + n) % n], V = pts[i], P1 = pts[(i + 1) % n], r = radii[i];
+      const l0 = Math.hypot(P0[0] - V[0], P0[1] - V[1]), l1 = Math.hypot(P1[0] - V[0], P1[1] - V[1]);
+      const r0 = Math.min(r, l0 / 2), r1 = Math.min(r, l1 / 2);
+      const a = [V[0] + (P0[0] - V[0]) * r0 / l0, V[1] + (P0[1] - V[1]) * r0 / l0];
+      const b = [V[0] + (P1[0] - V[0]) * r1 / l1, V[1] + (P1[1] - V[1]) * r1 / l1];
+      d += (i ? ' L' : 'M') + a[0].toFixed(2) + ',' + a[1].toFixed(2) + ' Q' + V[0].toFixed(2) + ',' + V[1].toFixed(2) + ' ' + b[0].toFixed(2) + ',' + b[1].toFixed(2);
+    }
+    return d + ' Z';
+  }
+  const ARROW = roundedPoly(
+    [[-14, -3.8], [1, -3.8], [1, -9], [14, 0], [1, 9], [1, 3.8], [-14, 3.8]],
+    [2.6, 1.6, 2.6, 3.2, 2.6, 1.6, 2.6]
+  );
+  const ARROW_SVG = `<path d="${ARROW}" fill="none" stroke="rgba(10,8,6,.75)" stroke-width="3.6" stroke-linejoin="round"/>
+    <path d="${ARROW}" fill="url(#arrowG)" stroke="#F6E7C1" stroke-width="1.5" stroke-linejoin="round"/>
+    <path d="M3.4,-4.6 Q6.5,-3.6 8.6,-2.2" fill="none" stroke="rgba(255,252,240,.75)" stroke-width="1.3" stroke-linecap="round"/>`;
   const OPTIONS = [
-    { name: 'السهم الذهبي — 85 ثانية، يقف أحياناً على القمم', note: 'يتوقف لحظة على بعض القمم بشكل عشوائي ثم يكمل', dur: 85000, svg: ARROW_SVG, randomStops: true },
+    { name: 'سهم ذهبي مستدير — 85 ثانية، يقف أحياناً على القمم', note: 'يتوقف لحظة على بعض القمم بشكل عشوائي ثم يكمل', dur: 85000, svg: ARROW_SVG, randomStops: true },
   ];
   const inst = [];
   function build() {
@@ -113,7 +115,7 @@
       </svg>
       ${peaks.map((p) => `<span class="peak-label" style="right:${(W - p.x) / W * 100}%;top:${(p.y - 6) / H * 100}%;animation:none">${p.c.late ? '<i></i>' : ''}<b>${p.c.open}</b><small>${p.c.n}</small></span>`).join('')}
       <div class="burst"></div>
-      <div class="traveler"><svg viewBox="-22 -22 44 44">${o.svg}</svg></div>`;
+      <div class="traveler"><svg viewBox="-18 -18 36 36">${o.svg}</svg></div>`;
     const fp = $('.fp', wrap), L = fp.getTotalLength();
     const peakS = peaks.map((q) => { let best = 0, bd = 1e9; for (let t = 0; t <= L; t += 2) { const pt = fp.getPointAtLength(t); const d = Math.abs(pt.x - q.x) + Math.abs(pt.y - q.y) * .3; if (d < bd) { bd = d; best = t; } } return best; });
     return { o, wrap, W, H, fp, L, s: L * .97, ang: 180, pause: 0, lastPeak: -1, peakS, tr: $('.traveler', wrap), tp: $('.tp', wrap), tp2: $('.tp2', wrap) };
