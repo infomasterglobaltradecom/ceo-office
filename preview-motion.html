@@ -30,11 +30,11 @@
   .pv-nav a svg{width:21px;height:21px;flex:none}
   .pv-nav a.on{color:var(--gold-hi);background:linear-gradient(270deg,rgba(201,162,75,.16),rgba(201,162,75,.03));box-shadow:inset -3px 0 0 var(--gold)}
   .contours{position:absolute;top:0;left:0;width:100%;height:200%;pointer-events:none}
-  .m-sheen .pv-nav a.on::after{content:"";position:absolute;top:0;bottom:0;width:55%;right:-60%;background:linear-gradient(270deg,transparent,rgba(235,203,126,.18),transparent);animation:sheen 7s ease-in-out infinite}
+  .m-sheen .pv-nav a.on::after{content:"";position:absolute;top:0;bottom:0;width:55%;right:-60%;background:linear-gradient(270deg,transparent,rgba(235,203,126,.18),transparent);animation:sheen 7s ease-in-out infinite!important}
   @keyframes sheen{0%,58%{right:-60%}100%{right:110%}}
-  .m-breathe .pv-nav a svg{animation:breathe 6s ease-in-out infinite;animation-delay:calc(var(--i) * .45s)}
+  .m-breathe .pv-nav a svg{animation:breathe 6s ease-in-out infinite!important;animation-delay:calc(var(--i) * .45s)!important}
   @keyframes breathe{0%,70%,100%{opacity:.7;transform:none}35%{opacity:1;transform:scale(1.08)}}
-  .m-contours .contours{animation:drift 40s linear infinite}
+  .m-contours .contours{animation:drift 40s linear infinite!important}
   @keyframes drift{from{transform:translateY(0)}to{transform:translateY(-50%)}}
 </style>
 </head>
@@ -51,7 +51,7 @@
 <div id="backdrop" aria-hidden="true"></div>
 <main class="pv">
   <h1 class="pv-title">معاينة الحركة</h1>
-  <p class="pv-sub">صفحة معاينة فقط، والموقع لم يتغير. السهم الأوسط من شعار ماستر جلوبال باللون الذهبي، مع الذيل الضوئي والسرعة البطيئة. سرعتان للمقارنة.</p>
+  <p class="pv-sub">صفحة معاينة فقط، والموقع لم يتغير. السهم الذهبي بعد التعديل: جناحان أنعم، 85 ثانية، ويقف أحياناً على القمم. وفي الأسفل حركات القائمة الجانبية، تعمل الآن.</p>
   <h2 class="pv-h">السهم الذهبي على خط الجبال</h2>
   <div id="ridges"></div>
   <h2 class="pv-h">القائمة الجانبية</h2>
@@ -77,14 +77,13 @@
     const toward = (V, A, dist) => { const L = Math.hypot(A[0] - V[0], A[1] - V[1]); return [V[0] + (A[0] - V[0]) * dist / L, V[1] + (A[1] - V[1]) * dist / L]; };
     const f = (p) => T(p).map((v) => v.toFixed(2)).join(',');
     // soften only the two wing corners; the head stays sharp
-    const w1 = toward(WING, TIP, 46), w2 = toward(WING, NOTCH, 30);
-    const t1 = toward(TAIL, NOTCH, 60), t2 = toward(TAIL, TIP, 60);
+    const w1 = toward(WING, TIP, 83), w2 = toward(WING, NOTCH, 54);
+    const t1 = toward(TAIL, NOTCH, 108), t2 = toward(TAIL, TIP, 108);
     return `M${f(TIP)} L${f(w1)} Q${f(WING)} ${f(w2)} L${f(NOTCH)} L${f(t1)} Q${f(TAIL)} ${f(t2)} Z`;
   })();
   const ARROW_SVG = `<path d="${ARROW}" fill="url(#arrowG)" stroke="rgba(255,241,201,.55)" stroke-width=".6" stroke-linejoin="round"/>`;
   const OPTIONS = [
-    { name: 'سهم ذهبي من الشعار مع ذيل — 55 ثانية', note: 'يقطع الخط كاملاً في 55 ثانية', dur: 55000, svg: ARROW_SVG },
-    { name: 'سهم ذهبي من الشعار مع ذيل — 85 ثانية', note: 'يقطع الخط كاملاً في 85 ثانية', dur: 85000, svg: ARROW_SVG },
+    { name: 'السهم الذهبي — 85 ثانية، يقف أحياناً على القمم', note: 'يتوقف لحظة على بعض القمم بشكل عشوائي ثم يكمل', dur: 85000, svg: ARROW_SVG, randomStops: true },
   ];
   const inst = [];
   function build() {
@@ -117,14 +116,15 @@
       <div class="traveler"><svg viewBox="-22 -22 44 44">${o.svg}</svg></div>`;
     const fp = $('.fp', wrap), L = fp.getTotalLength();
     const peakS = peaks.map((q) => { let best = 0, bd = 1e9; for (let t = 0; t <= L; t += 2) { const pt = fp.getPointAtLength(t); const d = Math.abs(pt.x - q.x) + Math.abs(pt.y - q.y) * .3; if (d < bd) { bd = d; best = t; } } return best; });
-    return { o, wrap, W, H, fp, L, s: L * (1 - idx * .35), ang: 180, tr: $('.traveler', wrap), tp: $('.tp', wrap), tp2: $('.tp2', wrap) };
+    return { o, wrap, W, H, fp, L, s: L * .97, ang: 180, pause: 0, lastPeak: -1, peakS, tr: $('.traveler', wrap), tp: $('.tp', wrap), tp2: $('.tp2', wrap) };
   }
   let last = performance.now();
   function frame(now) {
     const dt = Math.min(64, now - last); last = now;
     for (const R of inst) {
-      R.s -= R.L * dt / R.o.dur;
-      if (R.s < 0) R.s = R.L;
+      if (R.pause > 0) R.pause -= dt; else R.s -= R.L * dt / R.o.dur;
+      if (R.s < 0) { R.s = R.L; R.lastPeak = -1; }
+      if (R.o.randomStops && R.pause <= 0) R.peakS.forEach((ps, k) => { if (R.lastPeak !== k && Math.abs(R.s - ps) < 2.5) { R.lastPeak = k; if (Math.random() < .45) R.pause = 1500 + Math.random() * 1700; } });
       const w = R.wrap.clientWidth, h = R.wrap.clientHeight, sx = w / R.W, sy = h / R.H;
       const p = R.fp.getPointAtLength(R.s), q = R.fp.getPointAtLength(Math.max(0, R.s - 8));
       const px = p.x * sx, py = p.y * sy - 1;
