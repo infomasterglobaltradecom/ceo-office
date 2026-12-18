@@ -51,8 +51,8 @@
 <div id="backdrop" aria-hidden="true"></div>
 <main class="pv">
   <h1 class="pv-title">معاينة الحركة</h1>
-  <p class="pv-sub">صفحة معاينة فقط، والموقع لم يتغير. سهم ذهبي ممتلئ وكل زواياه مستديرة، بحافة فاتحة ولمعة صغيرة على رأسه، مع الذيل الضوئي، 85 ثانية، ويقف أحياناً على القمم.</p>
-  <h2 class="pv-h">السهم الذهبي على خط الجبال</h2>
+  <p class="pv-sub">صفحة معاينة فقط، والموقع لم يتغير. عادت الدائرة الذهبية مع حلقتها، بسرعة 85 ثانية، ومعها الذيل الضوئي، وتقف أحياناً على القمم بشكل عشوائي.</p>
+  <h2 class="pv-h">الدائرة الذهبية على خط الجبال</h2>
   <div id="ridges"></div>
   <h2 class="pv-h">القائمة الجانبية</h2>
   <div class="sides" id="sides"></div>
@@ -84,8 +84,12 @@
   const ARROW_SVG = `<path d="${ARROW}" fill="none" stroke="rgba(10,8,6,.75)" stroke-width="3.6" stroke-linejoin="round"/>
     <path d="${ARROW}" fill="url(#arrowG)" stroke="#F6E7C1" stroke-width="1.5" stroke-linejoin="round"/>
     <path d="M3.4,-4.6 Q6.5,-3.6 8.6,-2.2" fill="none" stroke="rgba(255,252,240,.75)" stroke-width="1.3" stroke-linecap="round"/>`;
+  function wavyRing(R, lobes, amp, phase) { let d = ''; for (let i = 0; i <= 72; i++) { const a = i / 72 * Math.PI * 2; const r = R + amp * Math.sin(lobes * a + phase); d += (i ? 'L' : 'M') + (Math.cos(a) * r).toFixed(2) + ',' + (Math.sin(a) * r).toFixed(2); } return d + 'Z'; }
   const OPTIONS = [
-    { name: 'سهم ذهبي مستدير — 85 ثانية، يقف أحياناً على القمم', note: 'يتوقف لحظة على بعض القمم بشكل عشوائي ثم يكمل', dur: 85000, svg: ARROW_SVG, randomStops: true },
+    { name: 'دائرة ذهبية بحلقة حولها', note: '85 ثانية، مع ذيل، وتقف أحياناً على القمم', dur: 85000, randomStops: true, kind: 'halo',
+      svg: `<path class="w1" fill="none" stroke="rgba(235,203,126,.65)" stroke-width="1.1"/><circle r="5" fill="url(#coreG)"/>` },
+    { name: 'دائرة ذهبية تنبض منها حلقة', note: 'البديل: نفس السرعة والذيل والوقوف، والحلقة تخرج منها وتتلاشى', dur: 85000, randomStops: true, kind: 'pulse',
+      svg: `<circle class="pr" r="5" fill="none" stroke="#EBCB7E" stroke-width="1.1"/><circle r="5" fill="url(#coreG)"/>` },
   ];
   const inst = [];
   function build() {
@@ -115,10 +119,10 @@
       </svg>
       ${peaks.map((p) => `<span class="peak-label" style="right:${(W - p.x) / W * 100}%;top:${(p.y - 6) / H * 100}%;animation:none">${p.c.late ? '<i></i>' : ''}<b>${p.c.open}</b><small>${p.c.n}</small></span>`).join('')}
       <div class="burst"></div>
-      <div class="traveler"><svg viewBox="-18 -18 36 36">${o.svg}</svg></div>`;
+      <div class="traveler"><svg viewBox="-22 -22 44 44">${o.svg}</svg></div>`;
     const fp = $('.fp', wrap), L = fp.getTotalLength();
     const peakS = peaks.map((q) => { let best = 0, bd = 1e9; for (let t = 0; t <= L; t += 2) { const pt = fp.getPointAtLength(t); const d = Math.abs(pt.x - q.x) + Math.abs(pt.y - q.y) * .3; if (d < bd) { bd = d; best = t; } } return best; });
-    return { o, wrap, W, H, fp, L, s: L * .97, ang: 180, pause: 0, lastPeak: -1, peakS, tr: $('.traveler', wrap), tp: $('.tp', wrap), tp2: $('.tp2', wrap) };
+    return { o, wrap, W, H, fp, L, s: L * (.97 - idx * .3), ang: 180, pause: 0, lastPeak: -1, peakS, tr: $('.traveler', wrap), tp: $('.tp', wrap), tp2: $('.tp2', wrap), w1: $('.w1', wrap), pr: $('.pr', wrap) };
   }
   let last = performance.now();
   function frame(now) {
@@ -133,8 +137,10 @@
       let target = Math.atan2((q.y - p.y) * sy, (q.x - p.x) * sx) * 180 / Math.PI;
       let d = ((target - R.ang + 540) % 360) - 180; R.ang += d * 0.12;
       const edge = Math.max(0, Math.min(1, R.s / 60, (R.L - R.s) / 60));
-      const flip = Math.cos(R.ang * Math.PI / 180) < 0 ? ' scale(1,-1)' : '';
-      R.tr.style.transform = `translate(${px.toFixed(1)}px,${(py - 3).toFixed(1)}px) rotate(${R.ang.toFixed(1)}deg)${flip}`; R.tr.style.opacity = edge.toFixed(2);
+      R.tr.style.transform = `translate(${px.toFixed(1)}px,${(py - 1).toFixed(1)}px)`;
+      const tt = now / 1000;
+      if (R.w1) R.w1.setAttribute('d', wavyRing(10.5, 6, 1.3, -tt * 0.9));
+      if (R.pr) { const k = (tt % 2.5) / 2.5; R.pr.setAttribute('r', (5 + k * 12).toFixed(2)); R.pr.setAttribute('opacity', (.7 * (1 - k)).toFixed(2)); } R.tr.style.opacity = edge.toFixed(2);
       const tl = R.L * .05, tl2 = R.L * .13;
       R.tp.setAttribute('opacity', (.9 * edge).toFixed(2)); R.tp.setAttribute('stroke-dasharray', `${tl} ${R.L + tl}`); R.tp.setAttribute('stroke-dashoffset', (-R.s).toFixed(1));
       R.tp2.setAttribute('opacity', (.35 * edge).toFixed(2)); R.tp2.setAttribute('stroke-dasharray', `${tl2} ${R.L + tl2}`); R.tp2.setAttribute('stroke-dashoffset', (-R.s).toFixed(1));
