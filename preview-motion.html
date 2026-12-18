@@ -41,6 +41,7 @@
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
   <linearGradient id="bmg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#F6E3B0"/><stop offset=".55" stop-color="#C9A24B"/><stop offset="1" stop-color="#8A6A2A"/></linearGradient>
+  <linearGradient id="tearG" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#B88B35" stop-opacity=".45"/><stop offset=".5" stop-color="#E2BE6A"/><stop offset="1" stop-color="#FFF1C9"/></linearGradient>
   <radialGradient id="coreG" cx="38%" cy="35%" r="70%"><stop offset="0" stop-color="#FFF4D6"/><stop offset=".6" stop-color="#EBCB7E"/><stop offset="1" stop-color="#B88B35"/></radialGradient>
   <linearGradient id="rgStroke" x1="0" x2="1"><stop offset="0" stop-color="#8A6A2A"/><stop offset=".35" stop-color="#EBCB7E"/><stop offset=".7" stop-color="#C9A24B"/><stop offset="1" stop-color="#8A6A2A"/></linearGradient>
   <linearGradient id="rgFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#C9A24B" stop-opacity=".30"/><stop offset=".55" stop-color="#7A5C24" stop-opacity=".14"/><stop offset="1" stop-color="#14110E" stop-opacity="0"/></linearGradient>
@@ -49,8 +50,8 @@
 <div id="backdrop" aria-hidden="true"></div>
 <main class="pv">
   <h1 class="pv-title">معاينة الحركة</h1>
-  <p class="pv-sub">صفحة معاينة فقط، والموقع لم يتغير. كل الخيارات تعمل الآن معاً، واحد تحت الآخر، بلا أزرار. اختر رقم ما يعجبك من المحادثة.</p>
-  <h2 class="pv-h">الدائرة على خط الجبال</h2>
+  <p class="pv-sub">صفحة معاينة فقط، والموقع لم يتغير. التعديل حسب طلبك: دمعة ذهبية، معها ذيل ضوئي، وأبطأ من قبل. سرعتان للمقارنة.</p>
+  <h2 class="pv-h">الدمعة على خط الجبال</h2>
   <div id="ridges"></div>
   <h2 class="pv-h">القائمة الجانبية</h2>
   <div class="sides" id="sides"></div>
@@ -62,13 +63,10 @@
   function smooth(pts, k = 1) { let d = `M${pts[0].x.toFixed(1)},${pts[0].y.toFixed(1)}`; for (let i = 0; i < pts.length - 1; i++) { const p0 = pts[i - 1] || pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] || p2; d += ` C${(p1.x + (p2.x - p0.x) / 6 * k).toFixed(1)},${(p1.y + (p2.y - p0.y) / 6 * k).toFixed(1)} ${(p2.x - (p3.x - p1.x) / 6 * k).toFixed(1)},${(p2.y - (p3.y - p1.y) / 6 * k).toFixed(1)} ${p2.x.toFixed(1)},${p2.y.toFixed(1)}`; } return d; }
   const comps = [['جبال سبعة', 4, 1], ['أثر وحجر', 2, 1], ['ماستر جلوبال', 3, 0], ['سمارت تالنت', 1, 0], ['سبيدي فليت', 1, 0], ['أبدا', 1, 0], ['البوت', 1, 0], ['الأبحاث', 1, 1], ['شخصي', 1, 0]].map(([n, o, l], i) => ({ id: 'c' + i, n, open: o, late: l, i }));
   function wavy(R, lobes, amp, phase) { let d = ''; for (let i = 0; i <= 72; i++) { const a = i / 72 * Math.PI * 2; const r = R + amp * Math.sin(lobes * a + phase); d += (i ? 'L' : 'M') + (Math.cos(a) * r).toFixed(2) + ',' + (Math.sin(a) * r).toFixed(2); } return d + 'Z'; }
-  const RING = `<path class="w1" fill="rgba(235,203,126,.08)" stroke="#EBCB7E" stroke-width="1.4"/><circle r="2.6" fill="url(#coreG)"/>`;
+  const TEAR = `<path d="M-13,0 C-7.5,-1.2 -5.4,-5.4 0,-5.4 A5.4,5.4 0 1 1 0,5.4 C-5.4,5.4 -7.5,1.2 -13,0 Z" fill="url(#tearG)"/><circle cx="1.8" cy="-1.9" r="1.5" fill="rgba(255,250,235,.85)"/>`;
   const OPTIONS = [
-    { key: 'ring', name: 'حلقة ذهبية متموجة', note: 'حلقة رفيعة حافتها تتموج بانتظام وتدور ببطء، وفي وسطها نقطة', svg: RING },
-    { key: 'halo', name: 'نواة بهالة متموجة', note: 'دائرة ذهبية مصمتة نظيفة، حولها هالة متموجة تدور عكسها', svg: `<path class="w1" fill="none" stroke="rgba(235,203,126,.6)" stroke-width="1.1"/><circle r="5" fill="url(#coreG)"/>` },
-    { key: 'pulse', name: 'دائرة نابضة', note: 'دائرة ذهبية مصمتة تخرج منها موجة دائرية خفيفة كل ثانيتين ونصف', svg: `<circle class="pr" r="5" fill="none" stroke="#EBCB7E" stroke-width="1.1"/><circle r="5" fill="url(#coreG)"/>` },
-    { key: 'trail', name: 'حلقة متموجة مع أثر ضوئي', note: 'الحلقة رقم 1 نفسها، يتبعها خيط ضوء قصير على الخط', svg: RING, trail: true },
-    { key: 'peaks', name: 'حلقة متموجة تقف عند كل قمة', note: 'تتوقف لحظة فوق قمة كل جهة وتخرج منها حلقة تتلاشى', svg: RING, peaks: true },
+    { name: 'دمعة ذهبية مع ذيل — هادئة', note: 'تقطع الخط كاملاً في 55 ثانية', dur: 55000, svg: TEAR },
+    { name: 'دمعة ذهبية مع ذيل — أبطأ', note: 'تقطع الخط كاملاً في 85 ثانية', dur: 85000, svg: TEAR },
   ];
   const inst = [];
   function build() {
@@ -93,6 +91,7 @@
         <path d="${close(b1)}" fill="url(#rgBack)"/><path d="${b1}" fill="none" stroke="rgba(201,162,75,.26)" stroke-width="1.2" vector-effect="non-scaling-stroke"/>
         <path d="${close(front)}" fill="url(#rgFill)"/>
         <path class="fp" d="${front}" fill="none" stroke="url(#rgStroke)" stroke-width="2.2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
+        <path class="tp2" d="${front}" fill="none" stroke="#EBCB7E" stroke-width="3.2" stroke-linecap="round" opacity="0"/>
         <path class="tp" d="${front}" fill="none" stroke="#FFF1C9" stroke-width="3.4" stroke-linecap="round" opacity="0"/>
       </svg>
       ${peaks.map((p) => `<span class="peak-label" style="right:${(W - p.x) / W * 100}%;top:${(p.y - 6) / H * 100}%;animation:none">${p.c.late ? '<i></i>' : ''}<b>${p.c.open}</b><small>${p.c.n}</small></span>`).join('')}
@@ -100,25 +99,24 @@
       <div class="traveler"><svg viewBox="-22 -22 44 44">${o.svg}</svg></div>`;
     const fp = $('.fp', wrap), L = fp.getTotalLength();
     const peakS = peaks.map((q) => { let best = 0, bd = 1e9; for (let t = 0; t <= L; t += 2) { const pt = fp.getPointAtLength(t); const d = Math.abs(pt.x - q.x) + Math.abs(pt.y - q.y) * .3; if (d < bd) { bd = d; best = t; } } return best; });
-    return { o, wrap, W, H, fp, L, s: L * (1 - idx * .17), pause: 0, lastPeak: -1, peakS, tr: $('.traveler', wrap), burst: $('.burst', wrap), tp: $('.tp', wrap), w1: $('.w1', wrap), pr: $('.pr', wrap) };
+    return { o, wrap, W, H, fp, L, s: L * (1 - idx * .35), ang: 180, tr: $('.traveler', wrap), tp: $('.tp', wrap), tp2: $('.tp2', wrap) };
   }
   let last = performance.now();
-  const DUR = 26000;
   function frame(now) {
-    const dt = Math.min(64, now - last); last = now; const t = now / 1000;
+    const dt = Math.min(64, now - last); last = now;
     for (const R of inst) {
-      if (R.pause > 0) R.pause -= dt; else R.s -= R.L * dt / DUR;
-      if (R.s < 0) { R.s = R.L; R.lastPeak = -1; }
-      if (R.o.peaks) R.peakS.forEach((ps, k) => { if (Math.abs(R.s - ps) < 3 && R.lastPeak !== k && R.pause <= 0) { R.pause = 1600; R.lastPeak = k; R.burst.classList.remove('go'); void R.burst.offsetWidth; R.burst.classList.add('go'); } });
-      const p = R.fp.getPointAtLength(R.s);
-      const w = R.wrap.clientWidth, h = R.wrap.clientHeight;
-      const px = p.x / R.W * w, py = p.y / R.H * h - 1;
-      const edge = Math.max(0, Math.min(1, R.s / 50, (R.L - R.s) / 50));
-      R.tr.style.transform = `translate(${px.toFixed(1)}px,${py.toFixed(1)}px)`; R.tr.style.opacity = edge.toFixed(2);
-      R.burst.style.transform = `translate(${px.toFixed(1)}px,${py.toFixed(1)}px)`;
-      if (R.w1) R.w1.setAttribute('d', R.o.key === 'halo' ? wavy(10.5, 6, 1.3, -t * 0.9) : wavy(8, 8, 0.95, t * 1.1));
-      if (R.pr) { const k = (t % 2.5) / 2.5; R.pr.setAttribute('r', (5 + k * 12).toFixed(2)); R.pr.setAttribute('opacity', (.7 * (1 - k)).toFixed(2)); }
-      if (R.o.trail) { const tl = R.L * .07; R.tp.setAttribute('opacity', (.85 * edge).toFixed(2)); R.tp.setAttribute('stroke-dasharray', `${tl} ${R.L + tl}`); R.tp.setAttribute('stroke-dashoffset', (-R.s).toFixed(1)); }
+      R.s -= R.L * dt / R.o.dur;
+      if (R.s < 0) R.s = R.L;
+      const w = R.wrap.clientWidth, h = R.wrap.clientHeight, sx = w / R.W, sy = h / R.H;
+      const p = R.fp.getPointAtLength(R.s), q = R.fp.getPointAtLength(Math.max(0, R.s - 8));
+      const px = p.x * sx, py = p.y * sy - 1;
+      let target = Math.atan2((q.y - p.y) * sy, (q.x - p.x) * sx) * 180 / Math.PI;
+      let d = ((target - R.ang + 540) % 360) - 180; R.ang += d * 0.12;
+      const edge = Math.max(0, Math.min(1, R.s / 60, (R.L - R.s) / 60));
+      R.tr.style.transform = `translate(${px.toFixed(1)}px,${py.toFixed(1)}px) rotate(${R.ang.toFixed(1)}deg)`; R.tr.style.opacity = edge.toFixed(2);
+      const tl = R.L * .05, tl2 = R.L * .13;
+      R.tp.setAttribute('opacity', (.9 * edge).toFixed(2)); R.tp.setAttribute('stroke-dasharray', `${tl} ${R.L + tl}`); R.tp.setAttribute('stroke-dashoffset', (-R.s).toFixed(1));
+      R.tp2.setAttribute('opacity', (.35 * edge).toFixed(2)); R.tp2.setAttribute('stroke-dasharray', `${tl2} ${R.L + tl2}`); R.tp2.setAttribute('stroke-dashoffset', (-R.s).toFixed(1));
     }
     requestAnimationFrame(frame);
   }
