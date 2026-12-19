@@ -140,6 +140,9 @@ const coLabel = (c, short = true) => {
   return short ? c.short_en || c.name_en || c.short || c.name : c.name_en || c.name;
 };
 const coName = (id, short = true) => coLabel(co(id), short);
+const initialOf = (p) => ((firstName(p) || p?.email || '?').replace(/^(د\.|Dr\.)\s*/, '').trim() || '?').charAt(0);
+// a person's photo if they added one, otherwise the first letter of their name
+const faceHTML = (p, cls = 'avatar', letter) => (p?.avatar ? `<span class="${cls} has-img"><img src="${esc(p.avatar)}" alt=""></span>` : `<span class="${cls}">${esc(letter || initialOf(p))}</span>`);
 const displayName = (p) => (p ? (isAr() ? p.full_name : p.name_en || p.full_name) || '' : '');
 const firstName = (p) => { const n = displayName(p).trim(); if (!n) return ''; const parts = n.split(/\s+/); return parts[0].endsWith('.') && parts[1] ? parts[0] + ' ' + parts[1] : parts[0]; };
 const eaProfile = () => S.profiles.find((p) => p.role === 'ea' && !p.removed_at);
@@ -267,7 +270,7 @@ function sbApi() {
       const since = addDays(todayKey(), -120);
       const [me, profiles, companies, tasks, events, reports, approvals, notifications] = await Promise.all([
         sb.from('profiles').select('*').eq('id', S.user.id).maybeSingle(),
-        sb.from('profiles').select('id,role,full_name,name_en,email,removed_at'),
+        sb.from('profiles').select('*'),
         sb.from('companies').select('*').order('sort'),
         sb.from('tasks').select('*').or(`status.neq.done,done_at.gte.${since}`).limit(2000),
         sb.from('events').select('*').gte('starts_at', since).order('starts_at').limit(2000),
@@ -427,6 +430,7 @@ let channel = null;
 function subscribe() {
   if (DEMO || !sb) return;
   channel = sb.channel('office-' + S.profile.id);
+  channel.on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'profiles' }, (p) => { if (p.new?.id) { upsert(S.profiles, p.new); if (p.new.id === S.profile.id) Object.assign(S.profile, p.new); softRender(); } });
   channel.on('postgres_changes', { event: '*', schema: 'public', table: 'ai_state' }, (p) => { if (p.new && p.new.id) { S.ai_state = p.new; softRender(); } });
   ['tasks', 'approvals', 'reports', 'events', 'companies', 'email_alerts', 'ai_questions'].forEach((t) =>
     channel.on('postgres_changes', { event: '*', schema: 'public', table: t }, (p) => {
@@ -447,7 +451,7 @@ async function refreshMembers() {
   if (!isCEO()) return;
   try {
     S.members = await api.rpc('list_members');
-    if (!DEMO && sb) { const r = await sb.from('profiles').select('id,role,full_name,name_en,email,removed_at'); if (!r.error) S.profiles = r.data; }
+    if (!DEMO && sb) { const r = await sb.from('profiles').select('*'); if (!r.error) S.profiles = r.data; }
   } catch (e) { console.error(e); }
   if (!sheetEl) softRender();
 }
@@ -610,7 +614,7 @@ function shellHTML(r, body) {
       <nav class="nav">${ROUTES().map((x) => `<a href="#/${x.id}" class="${r.id === x.id ? 'on' : ''}">${ic(x.icon)}<span>${x.label}</span>${nc[x.id].n ? `<span class="count ${nc[x.id].hot ? 'hot' : ''}">${nc[x.id].n}</span>` : ''}</a>`).join('')}</nav>
       <div class="side-foot">
         <nav class="nav"><a href="#/settings" class="${r.id === 'settings' ? 'on' : ''}">${ic('gear')}<span>${T('الإعدادات', 'Settings')}</span></a></nav>
-        <div class="me"><span class="avatar">${esc(initial)}</span><div><b>${esc(displayName(me) || me.email)}</b><span>${role}</span></div></div>
+        <div class="me">${faceHTML(me, 'avatar', initial)}<div><b>${esc(displayName(me) || me.email)}</b><span>${role}</span></div></div>
       </div>
     </aside>
     <main class="main">
@@ -621,7 +625,7 @@ function shellHTML(r, body) {
           <button class="btn btn-gold btn-sm top-add" data-act="quick-add">${ic('plus')}${T('إضافة', 'Add')}</button>
           ${langBtn()}
           <button class="icon-btn" data-act="notif-toggle" aria-label="${T('التنبيهات', 'Alerts')}">${ic('bell')}${un ? `<span class="badge">${un}</span>` : ''}</button>
-          <a class="icon-btn" href="#/settings" aria-label="${T('الإعدادات', 'Settings')}"><span class="avatar">${esc(initial)}</span></a>
+          <a class="icon-btn" href="#/settings" aria-label="${T('الإعدادات', 'Settings')}">${faceHTML(me, 'avatar', initial)}</a>
         </div>
       </header>
       <div id="view">${body}</div>
@@ -941,7 +945,7 @@ function userRowHTML(x) {
   }
   const ceo = x.role === 'ceo';
   return `<div class="user-row">
-    <div class="u-head"><span class="u-av ${ceo ? 'ceo' : ''}">${esc((name || '?').replace(/^د\.\s*/, '').trim().charAt(0))}</span><div class="u-id"><b dir="auto">${esc(name)}</b><span class="ltr-field">${esc(x.email)}</span></div></div>
+    <div class="u-head">${faceHTML(S.profiles.find((p) => p.id === x.id), 'u-av' + (ceo ? ' ceo' : ''), (name || '?').replace(/^د\.\s*/, '').trim().charAt(0))}<div class="u-id"><b dir="auto">${esc(name)}</b><span class="ltr-field">${esc(x.email)}</span></div></div>
     <div class="u-status"><span class="status-chip st-approved">${ceo ? (isMe ? T('أنت — المدير التنفيذي', 'You — CEO') : T('المدير التنفيذي', 'CEO')) : T('قُبلت الدعوة — الحساب مفعّل', 'Invite accepted — account active')}</span></div>
     <dl class="u-meta"><div><dt>${T('أنشأ الحساب', 'Joined')}</dt><dd>${esc(fmtStamp(x.joined_at))}</dd></div><div><dt>${T('آخر دخول', 'Last sign-in')}</dt><dd>${x.last_sign_in_at ? esc(relTime(x.last_sign_in_at)) : T('لم يدخل بعد', 'Not yet')}</dd></div></dl>
     ${ceo ? '' : `<div class="u-actions"><button class="btn btn-ghost btn-sm u-del" data-act="member-remove" data-email="${esc(x.email)}" data-label="${esc(name)}">${ic('trash')}${T('حذف المستخدم', 'Delete user')}</button></div>`}
@@ -1039,6 +1043,37 @@ function viewEyes() {
       ${askPanelHTML()}</div>`;
 }
 
+// shrink any picked photo to a 256px square JPEG before saving
+function squarePhoto(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onload = () => {
+      const side = Math.min(img.naturalWidth, img.naturalHeight), out = 256, c = document.createElement('canvas');
+      c.width = c.height = out;
+      const g = c.getContext('2d'); g.imageSmoothingQuality = 'high';
+      g.drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, out, out);
+      URL.revokeObjectURL(url);
+      let q = 0.86, data = c.toDataURL('image/jpeg', q);
+      while (data.length > 150000 && q > 0.5) { q -= 0.1; data = c.toDataURL('image/jpeg', q); }
+      resolve(data);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('bad image')); };
+    img.src = url;
+  });
+}
+async function savePhoto(file) {
+  if (!file) return;
+  if (!/^image\//.test(file.type)) return toast(T('اختر ملف صورة (JPG أو PNG).', 'Choose an image file (JPG or PNG).'), { icon: 'alert' });
+  if (file.size > 15e6) return toast(T('الصورة كبيرة جداً. اختر صورة أصغر من 15 ميجابايت.', 'That image is too large. Choose one under 15 MB.'), { icon: 'alert' });
+  try {
+    const avatar = await squarePhoto(file);
+    const r = await api.update('profiles', S.profile.id, { avatar });
+    Object.assign(S.profile, r); upsert(S.profiles, r); render();
+    toast(T('حُفظت صورتك الشخصية.', 'Your photo is saved.'), { icon: 'check' });
+  } catch (e) { console.error(e); toast(T('تعذّر حفظ الصورة. جرّب صورة أخرى.', "Couldn't save the photo. Try another one."), { icon: 'alert' }); }
+}
+document.addEventListener('change', (e) => { if (e.target && e.target.id === 'pf-file') { savePhoto(e.target.files?.[0]); e.target.value = ''; } });
+
 function viewSettings() {
   const sOn = Sound.enabled();
   return `<h1 class="page-title">${T('الإعدادات', 'Settings')}</h1><p class="page-sub">${T('اللغة، والتنبيه الصوتي، والحساب، والجهات.', 'Language, alert sound, account and companies.')}</p>
@@ -1060,6 +1095,10 @@ function viewSettings() {
       </div>
       <div class="stack">
         <section class="panel"><div class="panel-head"><h2 class="h-section">${T('حسابي', 'My account')}</h2></div>
+          <div class="pf-photo">${faceHTML(S.profile, 'avatar xl')}<div class="pf-photo-act">
+            <div class="pf-btns"><label class="btn btn-line btn-sm" for="pf-file">${ic('plus')}${S.profile.avatar ? T('تغيير الصورة', 'Change photo') : T('إضافة صورة شخصية', 'Add a photo')}</label>${S.profile.avatar ? `<button class="btn btn-ghost btn-sm" type="button" data-act="photo-remove">${ic('trash')}${T('إزالة', 'Remove')}</button>` : ''}</div>
+            <p class="dim">${T('تظهر بجانب اسمك في المكتب.', 'Shown next to your name in the office.')}</p>
+            <input type="file" id="pf-file" accept="image/*" hidden></div></div>
           <form class="form" data-form="profile">
             <div class="field"><label for="pn">${T('الاسم بالعربية', 'Name in Arabic')}</label><input class="input" id="pn" name="full_name" dir="rtl" value="${esc(S.profile.full_name || '')}"></div>
             <div class="field"><label for="pne">${T('الاسم بالإنجليزية', 'Name in English')}</label><input class="input" id="pne" name="name_en" dir="ltr" value="${esc(S.profile.name_en || '')}"></div>
@@ -1461,6 +1500,11 @@ const H = {
       await refreshMembers();
       toast(r === 'removed' ? T('حُذف المستخدم، ولم يعد يستطيع الدخول.', 'User deleted; they can no longer sign in.') : T('أُلغيت الدعوة، ورابطها لم يعد يعمل.', 'Invite cancelled; its link no longer works.'), { icon: 'trash' });
     } catch (e) { el.disabled = false; console.error(e); toast(T('تعذّر الحذف. أعد المحاولة.', "Couldn't delete. Try again."), { icon: 'alert' }); }
+  },
+  'photo-remove': async (el) => {
+    if (el.dataset.sure !== '1') { el.dataset.sure = '1'; el.innerHTML = ic('trash') + T('اضغط مرة أخرى للإزالة', 'Press again to remove'); return; }
+    try { const r = await api.update('profiles', S.profile.id, { avatar: null }); Object.assign(S.profile, r); upsert(S.profiles, r); render(); toast(T('أُزيلت الصورة.', 'Photo removed.'), { icon: 'check' }); }
+    catch (e) { console.error(e); toast(T('تعذّرت إزالة الصورة. أعد المحاولة.', "Couldn't remove the photo. Try again."), { icon: 'alert' }); }
   },
   'eye-move': (el) => { const a = S.email_alerts.find((x) => x.id === el.dataset.id); if (a) openFromAlert(a, el.dataset.to); },
   'eye-dismiss': async (el) => {
