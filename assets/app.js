@@ -123,7 +123,7 @@ function hash(str) { let h = 2166136261; for (const c of str) { h ^= c.charCodeA
 /* ------------------------------------------------------------------ state */
 const S = {
   user: null, profile: null, profiles: [], members: null,
-  companies: [], tasks: [], events: [], reports: [], approvals: [], notifications: [], email_alerts: [], ai_questions: [], ai_state: null,
+  companies: [], tasks: [], events: [], reports: [], approvals: [], notifications: [], email_alerts: [], ai_questions: [], ai_state: null, email_links: {}, linksOk: false,
   ui: {
     filter: { company: 'all', status: 'open', owner: null, q: '' },
     todayScope: null, apprTab: 'pending',
@@ -281,11 +281,12 @@ function sbApi() {
         opt(sb.from('ai_questions').select('*').order('created_at', { ascending: false }).limit(30)),
         opt(sb.from('ai_state').select('*').maybeSingle()),
       ]);
+      const email_links = await opt(sb.from('email_links').select('key,url'));
       const mine = chk(me);
       const profile = mine && !mine.removed_at ? mine : null;
       let members = null;
       if (profile?.role === 'ceo') { const r = await sb.rpc('list_members'); members = r.error ? null : r.data; }
-      return { profile, members, profiles: chk(profiles), companies: chk(companies), tasks: chk(tasks), events: chk(events), reports: chk(reports), approvals: chk(approvals), notifications: chk(notifications), email_alerts: email_alerts || [], ai_questions: ai_questions || [], ai_state };
+      return { profile, members, profiles: chk(profiles), companies: chk(companies), tasks: chk(tasks), events: chk(events), reports: chk(reports), approvals: chk(approvals), notifications: chk(notifications), email_alerts: email_alerts || [], ai_questions: ai_questions || [], ai_state, email_links };
     },
     async insert(t, row) { return chk(await sb.from(t).insert(row).select().single()); },
     async update(t, id, patch) { return chk(await sb.from(t).update(patch).eq('id', id).select().single()); },
@@ -344,7 +345,8 @@ function demoEyesSeed(db) {
     ],
     state: { id: 1, last_run_at: t.toISOString(), next_run_at: null, schedule: '07:25,16:25', last_status: 'ok', mailboxes: [
       { key: 'gmail', label: 'جيميل الشخصي', label_en: 'Personal Gmail', email: 'bakar97@gmail.com', status: 'connected' },
-      { key: 'company', label: 'بريد الشركة', label_en: 'Company email', email: 'info@masterglobaltrade.com', status: 'pending' },
+      { key: 'company', label: 'بريد الشركة', label_en: 'Company email', email: 'info@masterglobaltrade.com', status: 'connected' },
+      { key: 'sevenm', label: 'بريد جبال سبعة', label_en: 'Seven Mountains', email: 'partners@sevenmountainstourism.com', status: 'connected' },
       { key: 'hotmail', label: 'هوتميل', label_en: 'Hotmail', email: 'bakar97@hotmail.com', status: 'connected' }] },
   };
 }
@@ -414,6 +416,8 @@ async function loadData() {
   const d = await api.loadAll();
   S.profile = d.profile; S.profiles = d.profiles || []; S.members = d.members || null; S.ai_state = d.ai_state || null;
   for (const k of TABLES) S[k] = d[k] || [];
+  S.linksOk = Array.isArray(d.email_links);
+  S.email_links = isCEO() && S.linksOk ? Object.fromEntries(d.email_links.map((x) => [x.key, x.url])) : {};
   S.notifications.sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
   if (S.ui.filter.owner == null) S.ui.filter.owner = isCEO() ? 'mine' : 'all';
   if (S.ui.todayScope == null) S.ui.todayScope = isCEO() ? 'mine' : 'all';
@@ -430,6 +434,7 @@ function subscribe() {
       else upsert(S[t], p.new);
       softRender();
     }));
+  if (isCEO() && S.linksOk) channel.on('postgres_changes', { event: '*', schema: 'public', table: 'email_links' }, (p) => { if (p.new?.key) { S.email_links[p.new.key] = p.new.url; softRender(); } });
   channel.on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications', filter: `recipient=eq.${S.profile.id}` }, (p) => {
     if (!S.notifications.some((n) => n.id === p.new.id)) S.notifications.unshift(p.new);
     alertNew([p.new]);
@@ -972,7 +977,9 @@ function nextRunISO() {
   return null;
 }
 const nextRunText = () => whenText(nextRunISO());
-function alertText(a) { return [a.summary, a.needed && T('المطلوب: ', 'Needed: ') + a.needed, a.sender && T('من: ', 'From: ') + a.sender, a.open_url].filter(Boolean).join('\n'); }
+const alertLink = (a) => (isCEO() ? S.email_links['a:' + a.id] || a.open_url || '' : '');
+const itemLink = (q, it, i) => (isCEO() ? S.email_links[`q:${q.id}:${i}`] || it.url || '' : '');
+function alertText(a) { return [a.summary, a.needed && T('المطلوب: ', 'Needed: ') + a.needed, a.sender && T('من: ', 'From: ') + a.sender].filter(Boolean).join('\n'); }
 function openFromAlert(a, to) {
   const title = a.title, details = alertText(a);
   if (to === 'today' || to === 'tasks') taskSheet(null, { title, details, due: to === 'today' ? todayKey() : '', owner: isCEO() ? 'ceo' : 'ea', priority: a.level === 'critical' ? 'urgent' : 'high' });
@@ -992,7 +999,7 @@ function alertCardHTML(a) {
     ${a.needed ? `<p class="need">${ic('spark')}<span dir="auto">${T('المطلوب: ', 'Needed: ')}${esc(a.needed)}</span></p>` : ''}
     ${done ? `<div class="eye-done-row"><span class="status-chip ${a.status === 'moved' ? 'st-approved' : 'st-info'}">${esc(doneLbl)}</span><button class="link-btn" data-act="eye-restore" data-id="${a.id}">${T('إرجاعها للقائمة', 'Put back')}</button></div>`
       : `<div class="moves"><span class="lbl">${T('انقلها إلى', 'Move to')}</span><div class="mv">${MOVE_TO().map(([to, icn, l]) => `<button data-act="eye-move" data-id="${a.id}" data-to="${to}">${ic(icn)}${l}</button>`).join('')}</div></div>`}
-    <div class="eye-foot">${a.open_url ? `<a href="${esc(a.open_url)}" target="_blank" rel="noopener">${ic('open')}${T('فتح الرسالة', 'Open email')}</a>` : ''}${done ? '' : `<button data-act="eye-dismiss" data-id="${a.id}">${ic('x')}${T('تجاهل', 'Dismiss')}</button>`}</div>
+    <div class="eye-foot">${alertLink(a) ? `<a href="${esc(alertLink(a))}" target="_blank" rel="noopener">${ic('open')}${T('فتح الرسالة', 'Open email')}</a>` : ''}${done ? '' : `<button data-act="eye-dismiss" data-id="${a.id}">${ic('x')}${T('تجاهل', 'Dismiss')}</button>`}</div>
   </article>`;
 }
 function askPanelHTML() {
@@ -1000,7 +1007,7 @@ function askPanelHTML() {
   const who = (id) => { const p = S.profiles.find((x) => x.id === id); return p ? (p.id === S.profile.id ? T('أنت', 'You') : displayName(p) || p.email) : ''; };
   const chips = [T('راجع بريد آخر شهر', 'Review the last month'), T('راجع آخر شهرين', 'Review the last two months'), T('ما الذي ينتظر ردي؟', 'What is waiting for my reply?'), T('الفواتير والمطالبات المستحقة', 'Invoices and payments due')];
   const thread = qs.map((q) => `<div class="q"><small>${esc(who(q.asked_by))} — ${esc(whenText(q.created_at))}</small><span dir="auto">${esc(q.question)}</span></div>
-    ${q.status === 'answered' ? `<div class="a"><small>${T('كلود', 'Claude')} — ${esc(whenText(q.answered_at))}</small><div dir="auto" class="a-txt">${esc(q.answer || '')}</div>${(q.items || []).length ? `<ol>${q.items.map((it, i) => `<li><span dir="auto">${esc(it.title)}${it.detail ? ` (${esc(it.detail)})` : ''}</span>${it.url ? ` <a href="${esc(it.url)}" target="_blank" rel="noopener">${T('فتح', 'Open')}</a>` : ''} <button class="link-btn" data-act="eye-item" data-q="${q.id}" data-i="${i}">${T('انقلها لمهمة', 'Make it a task')}</button></li>`).join('')}</ol>` : ''}</div>`
+    ${q.status === 'answered' ? `<div class="a"><small>${T('كلود', 'Claude')} — ${esc(whenText(q.answered_at))}</small><div dir="auto" class="a-txt">${esc(q.answer || '')}</div>${(q.items || []).length ? `<ol>${q.items.map((it, i) => `<li><span dir="auto">${esc(it.title)}${it.detail ? ` (${esc(it.detail)})` : ''}</span>${itemLink(q, it, i) ? ` <a href="${esc(itemLink(q, it, i))}" target="_blank" rel="noopener">${T('فتح', 'Open')}</a>` : ''} <button class="link-btn" data-act="eye-item" data-q="${q.id}" data-i="${i}">${T('انقلها لمهمة', 'Make it a task')}</button></li>`).join('')}</ol>` : ''}</div>`
       : q.status === 'failed' ? `<div class="a dim">${T('تعذّر الرد على هذا السؤال. اكتبه مرة أخرى.', "Claude couldn't answer this one. Ask again.")}</div>`
       : `<div class="a pending">${T('بانتظار الفحص القادم ', 'Waiting for the next check, ')}${esc(nextRunText())}</div>`}`).join('');
   const boxes = (S.ai_state?.mailboxes || []).map((b) => `<div class="bx"><div><b>${esc(isAr() ? b.label : b.label_en || b.label)}</b><span class="ltr">${esc(b.email)}</span></div><span class="st ${b.status === 'connected' ? 'ok' : 'wait'}">${b.status === 'connected' ? T('متصل', 'Connected') : T('بانتظار الربط', 'Not linked yet')}</span></div>`).join('');
@@ -1464,7 +1471,7 @@ const H = {
   'eye-restore': async (el) => { try { upsert(S.email_alerts, await api.update('email_alerts', el.dataset.id, { status: 'new' })); render(); } catch (e) { toast(T('تعذّر التنفيذ. أعد المحاولة.', "Couldn't do that. Try again."), { icon: 'alert' }); } },
   'eye-filter': (el) => { S.ui.eyesFilter = el.dataset.v; render(); },
   'eye-done': () => { S.ui.eyesDone = !S.ui.eyesDone; render(); },
-  'eye-item': (el) => { const q = S.ai_questions.find((x) => x.id === el.dataset.q); const it = q?.items?.[Number(el.dataset.i)]; if (it) taskSheet(null, { title: it.title, details: [it.detail, it.url].filter(Boolean).join('\n'), due: '', owner: isCEO() ? 'ceo' : 'ea' }); },
+  'eye-item': (el) => { const q = S.ai_questions.find((x) => x.id === el.dataset.q); const it = q?.items?.[Number(el.dataset.i)]; if (it) taskSheet(null, { title: it.title, details: it.detail || '', due: '', owner: isCEO() ? 'ceo' : 'ea' }); },
   'ask-chip': (el) => { const ta = $('#askq'); if (ta) { ta.value = el.dataset.v; ta.focus(); } },
   'members-refresh': async () => { await refreshMembers(); toast(T('حُدّثت القائمة.', 'List updated.'), { icon: 'check' }); },
   'logout': async () => { if (DEMO) { location.href = location.pathname; return; } await sb.auth.signOut(); location.hash = ''; location.reload(); },
