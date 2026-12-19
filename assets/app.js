@@ -580,7 +580,8 @@ function companyStats() {
 const unreadReports = () => S.reports.filter((r) => !r.seen_at).length;
 const reportToday = () => S.reports.find((r) => r.report_date === todayKey());
 const unreadNotifs = () => S.notifications.filter((n) => !n.read_at).length;
-const bellRings = () => { const d = (Date.now() % 2600) / 1000; return `<span class="bell-rings" aria-hidden="true"><i style="animation-delay:-${d.toFixed(2)}s"></i><i style="animation-delay:-${((d + 1.3) % 2.6).toFixed(2)}s"></i></span>`; };
+// inline !important so the rings still pulse when the device asks for reduced motion (he wants them to pulse)
+const bellRings = () => { const d = (Date.now() % 2600) / 1000, a = (x) => `animation:bellRing 2.6s cubic-bezier(.2,.6,.35,1) -${x.toFixed(2)}s infinite !important`; return `<span class="bell-rings" aria-hidden="true"><i style="${a(d)}"></i><i style="${a((d + 1.3) % 2.6)}"></i></span>`; };
 
 /* ------------------------------------------------------------------ shell */
 const ROUTES = () => [
