@@ -179,6 +179,13 @@ const Sound = {
     c.resume().catch(() => {});
     setTimeout(() => { if (c.state === 'running') this.chime(); else this.pending = true; }, 120);
   },
+  timers: [],
+  ring() {
+    if (!this.enabled() || this.timers.length) return;
+    this.play();
+    for (let i = 1; i < 5; i++) this.timers.push(setTimeout(() => { if (this.ctx?.state === 'running') this.chime(); if (i === 4) this.timers = []; }, i * 2000));
+  },
+  hush() { this.timers.forEach(clearTimeout); this.timers = []; this.pending = false; },
   chime() {
     // soft three-note bell: C5 – E5 – G5, gentle attack and long fade
     const c = this.ctx, t0 = c.currentTime + 0.03;
@@ -248,13 +255,13 @@ const Motion = {
 const chimedKey = () => 'chimed:' + (S.profile?.id || 'x');
 function chimedSet() { try { return new Set(JSON.parse(localStorage.getItem(chimedKey()) || '[]')); } catch (e) { return new Set(); } }
 function markChimed(ids) { const s = chimedSet(); ids.forEach((i) => s.add(String(i))); try { localStorage.setItem(chimedKey(), JSON.stringify([...s].slice(-400))); } catch (e) { /* ignore */ } }
-// Alerts once per notification: one sound + one banner, never repeated
+// Alerts once per notification: the chime rings 5 times over 10 s plus one banner; red rings stay on the bell until it is opened
 function alertNew(list, { summary = false } = {}) {
   const seen = chimedSet();
   const fresh = list.filter((n) => !n.read_at && !seen.has(String(n.id)));
   if (!fresh.length) return;
   markChimed(fresh.map((n) => n.id));
-  Sound.play();
+  Sound.ring();
   if (summary && fresh.length > 1) banner({ title: T('لديك تنبيهات جديدة', 'New alerts'), body: N(fresh.length, ['', 'تنبيه واحد', 'تنبيهان', 'تنبيهات', 'تنبيهاً'], ['', '1 alert', 'alerts']) + T(' منذ آخر زيارة', ' since your last visit'), kind: 'summary' });
   else fresh.slice(0, 3).forEach((n) => banner(n));
 }
@@ -573,6 +580,7 @@ function companyStats() {
 const unreadReports = () => S.reports.filter((r) => !r.seen_at).length;
 const reportToday = () => S.reports.find((r) => r.report_date === todayKey());
 const unreadNotifs = () => S.notifications.filter((n) => !n.read_at).length;
+const bellRings = () => { const d = (Date.now() % 2600) / 1000; return `<span class="bell-rings" aria-hidden="true"><i style="animation-delay:-${d.toFixed(2)}s"></i><i style="animation-delay:-${((d + 1.3) % 2.6).toFixed(2)}s"></i></span>`; };
 
 /* ------------------------------------------------------------------ shell */
 const ROUTES = () => [
@@ -624,7 +632,7 @@ function shellHTML(r, body) {
           ${DEMO ? `<a class="btn btn-ghost btn-sm" href="?demo=${isCEO() ? 'ea' : 'ceo'}">${isCEO() ? T('عرض المديرة', 'Assistant view') : T('عرض المدير', 'CEO view')}</a>` : ''}
           <button class="btn btn-gold btn-sm top-add" data-act="quick-add">${ic('plus')}${T('إضافة', 'Add')}</button>
           ${langBtn()}
-          <button class="icon-btn" data-act="notif-toggle" aria-label="${T('التنبيهات', 'Alerts')}">${ic('bell')}${un ? `<span class="badge">${un}</span>` : ''}</button>
+          <button class="icon-btn bell-btn" data-act="notif-toggle" aria-label="${T('التنبيهات', 'Alerts')}">${un ? bellRings() : ''}${ic('bell')}${un ? `<span class="badge">${un}</span>` : ''}</button>
           <a class="icon-btn" href="#/settings" aria-label="${T('الإعدادات', 'Settings')}">${faceHTML(me, 'avatar', initial)}</a>
         </div>
       </header>
@@ -1083,7 +1091,7 @@ function viewSettings() {
           <div class="seg"><button class="${isAr() ? 'on' : ''}" data-act="lang-set" data-v="ar">العربية</button><button class="${!isAr() ? 'on' : ''}" data-act="lang-set" data-v="en">English</button></div>
           <p class="dim" style="margin:10px 0 0;font-size:13px">${T('تتغير القوائم والأزرار والعناوين فقط. ما تكتبه في المهام والتقارير يبقى كما كتبته.', 'Only menus, buttons and headings change. Whatever you write in tasks and reports stays as written.')}</p></section>
         <section class="panel"><div class="panel-head"><h2 class="h-section">${T('صوت التنبيه', 'Alert sound')}</h2></div>
-          <p class="muted" style="margin:0 0 12px;font-size:14px">${T('نغمة هادئة مرة واحدة عند وصول مهمة أو طلب موافقة أو تقرير أو موعد جديد، مع تنبيه يظهر على الشاشة. لا تتكرر.', 'A calm tone, played once when a new task, approval request, report or event arrives, with an on-screen alert. It never repeats.')}</p>
+          <p class="muted" style="margin:0 0 12px;font-size:14px">${T('عند وصول أي تنبيه جديد ترن نغمة هادئة 5 مرات خلال 10 ثوانٍ ثم تسكت، وتبقى دوائر حمراء تنبض حول الجرس حتى تفتحه.', 'When a new alert arrives, a calm tone rings 5 times over 10 seconds and then stops; red rings keep pulsing around the bell until you open it.')}</p>
           <div style="display:flex;flex-wrap:wrap;gap:10px"><div class="seg"><button class="${sOn ? 'on' : ''}" data-act="sound-set" data-v="on">${ic('volume')} ${T('مفعّل', 'On')}</button><button class="${!sOn ? 'on' : ''}" data-act="sound-set" data-v="off">${ic('mute')} ${T('صامت', 'Off')}</button></div>
           <button class="btn btn-line btn-sm" data-act="sound-test">${ic('bell')}${T('جرّب النغمة', 'Play sample')}</button></div></section>
         <section class="panel"><div class="panel-head"><h2 class="h-section">${T('الحركة', 'Motion')}</h2></div>
@@ -1400,6 +1408,7 @@ function toggleNotif(open = !S.ui.notifOpen) {
   S.ui.notifOpen = open;
   document.querySelector('.notif-panel')?.remove();
   if (open) {
+    Sound.hush(); document.querySelectorAll('.bell-rings').forEach((e) => e.remove());
     renderNotifPanel();
     if (unreadNotifs()) { api.readAll().then(() => { S.notifications.forEach((n) => (n.read_at = n.read_at || nowISO())); }).catch(() => {}); }
   } else render();

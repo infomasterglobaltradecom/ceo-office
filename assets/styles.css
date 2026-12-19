@@ -595,3 +595,11 @@ html[dir=rtl] [dir=auto]{text-align:right}
 .pf-btns{display:flex;flex-wrap:wrap;gap:8px}
 .pf-btns label{cursor:pointer}
 .pf-photo .dim{margin:8px 0 0;font-size:13px}
+
+/* red rings rippling out of the bell while alerts are unread — transform and opacity only, so it stays light */
+.bell-btn .bell-rings{position:absolute;inset:0;pointer-events:none;z-index:0}
+.bell-btn svg,.bell-btn .badge{position:relative;z-index:1}
+.bell-rings i{position:absolute;left:50%;top:50%;width:3cm;height:3cm;margin:-1.5cm 0 0 -1.5cm;border-radius:50%;
+  border:2.5px solid var(--pom);opacity:0;transform:scale(.2);will-change:transform,opacity;animation:bellRing 2.6s cubic-bezier(.2,.6,.35,1) infinite}
+@keyframes bellRing{0%{transform:scale(.2);opacity:.85}80%{opacity:.08}100%{transform:scale(1);opacity:0}}
+@media (prefers-reduced-motion:reduce){.bell-rings i:first-child{opacity:.6;transform:scale(.4)}}
