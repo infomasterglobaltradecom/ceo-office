@@ -977,8 +977,10 @@ function nextRunISO() {
   return null;
 }
 const nextRunText = () => whenText(nextRunISO());
-const alertLink = (a) => (isCEO() ? S.email_links['a:' + a.id] || a.open_url || '' : '');
-const itemLink = (q, it, i) => (isCEO() ? S.email_links[`q:${q.id}:${i}`] || it.url || '' : '');
+// Gmail opens a thread only by its hex id; turn 'thread-f:<decimal>' links into '#all/<hex>'
+const mailUrl = (u) => { const m = (u || '').match(/#all\/thread-f:(\d+)/); if (!m) return u || ''; try { return u.replace(/#all\/thread-f:\d+.*$/, '#all/' + BigInt(m[1]).toString(16)); } catch (e) { return u; } };
+const alertLink = (a) => (isCEO() ? mailUrl(S.email_links['a:' + a.id] || a.open_url) : '');
+const itemLink = (q, it, i) => (isCEO() ? mailUrl(S.email_links[`q:${q.id}:${i}`] || it.url) : '');
 function alertText(a) { return [a.summary, a.needed && T('المطلوب: ', 'Needed: ') + a.needed, a.sender && T('من: ', 'From: ') + a.sender].filter(Boolean).join('\n'); }
 function openFromAlert(a, to) {
   const title = a.title, details = alertText(a);
