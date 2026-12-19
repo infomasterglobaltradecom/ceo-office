@@ -119,7 +119,7 @@ function hash(str) { let h = 2166136261; for (const c of str) { h ^= c.charCodeA
 
 /* ------------------------------------------------------------------ state */
 const S = {
-  user: null, profile: null, profiles: [], invite: null,
+  user: null, profile: null, profiles: [], members: null,
   companies: [], tasks: [], events: [], reports: [], approvals: [], notifications: [],
   ui: {
     filter: { company: 'all', status: 'open', owner: null, q: '' },
@@ -139,7 +139,8 @@ const coLabel = (c, short = true) => {
 const coName = (id, short = true) => coLabel(co(id), short);
 const displayName = (p) => (p ? (isAr() ? p.full_name : p.name_en || p.full_name) || '' : '');
 const firstName = (p) => { const n = displayName(p).trim(); if (!n) return ''; const parts = n.split(/\s+/); return parts[0].endsWith('.') && parts[1] ? parts[0] + ' ' + parts[1] : parts[0]; };
-const eaProfile = () => S.profiles.find((p) => p.role === 'ea');
+const eaProfile = () => S.profiles.find((p) => p.role === 'ea' && !p.removed_at);
+const pendingInv = () => S.members?.invites?.[0] || null;
 const isOpen = (t) => t.status !== 'done';
 const mineRole = () => (isCEO() ? 'ceo' : 'ea');
 const ownerTag = (t) => (t.owner === 'ea' ? `<span class="owner-tag">${isCEO() ? T('عند المديرة', 'With assistant') : T('مهمتي', 'Mine')}</span>` : '');
@@ -263,7 +264,7 @@ function sbApi() {
       const since = addDays(todayKey(), -120);
       const [me, profiles, companies, tasks, events, reports, approvals, notifications] = await Promise.all([
         sb.from('profiles').select('*').eq('id', S.user.id).maybeSingle(),
-        sb.from('profiles').select('id,role,full_name,name_en,email'),
+        sb.from('profiles').select('id,role,full_name,name_en,email,removed_at'),
         sb.from('companies').select('*').order('sort'),
         sb.from('tasks').select('*').or(`status.neq.done,done_at.gte.${since}`).limit(2000),
         sb.from('events').select('*').gte('starts_at', since).order('starts_at').limit(2000),
@@ -271,10 +272,11 @@ function sbApi() {
         sb.from('approvals').select('*').order('created_at', { ascending: false }).limit(300),
         sb.from('notifications').select('*').order('created_at', { ascending: false }).limit(60),
       ]);
-      const profile = chk(me);
-      let invite = null;
-      if (profile?.role === 'ceo') { const r = await sb.rpc('get_ea_invite'); invite = r.error ? null : r.data; }
-      return { profile, invite, profiles: chk(profiles), companies: chk(companies), tasks: chk(tasks), events: chk(events), reports: chk(reports), approvals: chk(approvals), notifications: chk(notifications) };
+      const mine = chk(me);
+      const profile = mine && !mine.removed_at ? mine : null;
+      let members = null;
+      if (profile?.role === 'ceo') { const r = await sb.rpc('list_members'); members = r.error ? null : r.data; }
+      return { profile, members, profiles: chk(profiles), companies: chk(companies), tasks: chk(tasks), events: chk(events), reports: chk(reports), approvals: chk(approvals), notifications: chk(notifications) };
     },
     async insert(t, row) { return chk(await sb.from(t).insert(row).select().single()); },
     async update(t, id, patch) { return chk(await sb.from(t).update(patch).eq('id', id).select().single()); },
@@ -289,14 +291,28 @@ function demoApi() {
   const role = params.get('demo') === 'ea' ? 'ea' : 'ceo';
   const db = demoSeed();
   const me = db.profiles.find((p) => p.role === role);
+  if (params.has('noea')) db.profiles = db.profiles.filter((p) => p.role !== 'ea');
+  const demoInv = params.has('invites') ? [
+    { email: 'sara@example.com', name: 'سارة', code: 'demo1a2b3c4d5e6f', invited_at: new Date(Date.now() - 3 * 36e5).toISOString(), opened_at: new Date(Date.now() - 36e5).toISOString() },
+    { email: 'mona@example.com', name: 'منى', code: 'demo6f5e4d3c2b1a', invited_at: new Date(Date.now() - 26 * 36e5).toISOString(), opened_at: null },
+  ] : [];
+  const demoMembers = () => ({
+    members: db.profiles.filter((p) => !p.removed_at).map((p) => ({ id: p.id, email: p.email, role: p.role, name: p.full_name, name_en: p.name_en, joined_at: new Date(Date.now() - 2 * 864e5).toISOString(), last_sign_in_at: p.role === 'ceo' ? nowISO() : new Date(Date.now() - 5 * 36e5).toISOString() })),
+    invites: demoInv.map((x) => ({ ...x })),
+  });
   return {
-    async loadAll() { return { profile: me, ...JSON.parse(JSON.stringify({ profiles: params.has('noea') ? db.profiles.filter((p) => p.role !== 'ea') : db.profiles, companies: db.companies, tasks: db.tasks, events: db.events, reports: db.reports, approvals: db.approvals, notifications: db.notifications.filter((n) => n.recipient === me.id) })) }; },
+    async loadAll() { return { profile: me, members: role === 'ceo' ? demoMembers() : null, ...JSON.parse(JSON.stringify({ profiles: db.profiles, companies: db.companies, tasks: db.tasks, events: db.events, reports: db.reports, approvals: db.approvals, notifications: db.notifications.filter((n) => n.recipient === me.id) })) }; },
     async insert(t, row) { const r = { id: uid(), created_at: nowISO(), ...row }; if (t === 'tasks') Object.assign(r, { postpone_count: 0, status: r.status || 'todo', created_by: me.id }); if (t === 'approvals') { r.status = 'pending'; r.requested_by = me.id; } if (t === 'reports') r.created_by = me.id; db[t].push(r); return { ...r }; },
     async update(t, id, patch) { const r = db[t].find((x) => x.id === id); Object.assign(r, patch); if (t === 'approvals' && patch.status) r.decided_at = nowISO(); return { ...r }; },
     async remove(t, id) { db[t] = db[t].filter((x) => x.id !== id); },
     async log() {},
     async readAll() { db.notifications.forEach((n) => { if (n.recipient === me.id) n.read_at = n.read_at || nowISO(); }); },
-    async rpc(name) { if (name === 'set_ea_email') return 'demo' + Math.random().toString(16).slice(2, 14); return null; },
+    async rpc(name, a = {}) {
+      if (name === 'list_members') return demoMembers();
+      if (name === 'invite_member') { const code = 'demo' + Math.random().toString(16).slice(2, 14); demoInv.unshift({ email: a.p_email.toLowerCase(), name: a.p_name, code, invited_at: nowISO(), opened_at: null }); return { status: 'invited', code }; }
+      if (name === 'remove_member') { const e = a.p_email.toLowerCase(); const i = demoInv.findIndex((x) => x.email === e); if (i >= 0) { demoInv.splice(i, 1); return 'invite_cancelled'; } const pr = db.profiles.find((x) => x.email === e); if (pr) pr.removed_at = nowISO(); return 'removed'; }
+      return null;
+    },
   };
 }
 
@@ -364,7 +380,7 @@ let api = DEMO ? demoApi() : null;
 
 async function loadData() {
   const d = await api.loadAll();
-  S.profile = d.profile; S.profiles = d.profiles || []; S.invite = d.invite || null;
+  S.profile = d.profile; S.profiles = d.profiles || []; S.members = d.members || null;
   for (const k of TABLES) S[k] = d[k] || [];
   S.notifications.sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
   if (S.ui.filter.owner == null) S.ui.filter.owner = isCEO() ? 'mine' : 'all';
@@ -384,9 +400,18 @@ function subscribe() {
   channel.on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications', filter: `recipient=eq.${S.profile.id}` }, (p) => {
     if (!S.notifications.some((n) => n.id === p.new.id)) S.notifications.unshift(p.new);
     alertNew([p.new]);
+    if (p.new.kind === 'member_joined') refreshMembers();
     softRender();
   });
   channel.subscribe();
+}
+async function refreshMembers() {
+  if (!isCEO()) return;
+  try {
+    S.members = await api.rpc('list_members');
+    if (!DEMO && sb) { const r = await sb.from('profiles').select('id,role,full_name,name_en,email,removed_at'); if (!r.error) S.profiles = r.data; }
+  } catch (e) { console.error(e); }
+  if (!sheetEl) softRender();
 }
 let rt = null;
 const softRender = () => { clearTimeout(rt); rt = setTimeout(render, 120); };
@@ -708,7 +733,7 @@ function viewToday() {
       <div class="panel-head"><h2 class="h-section">${T('الأيام الثلاثة القادمة', 'Next three days')} <span class="count">${d.soon.length}</span></h2><a class="link-btn" href="#/tasks">${T('كل المهام', 'All tasks')}</a></div>
       <div class="task-list">${d.soon.slice(0, 5).map((t) => taskHTML(t, { actions: false })).join('')}</div></section>` : '';
 
-  const inviteNudge = isCEO() && !eaProfile() ? `<section class="panel invite-nudge"><div class="panel-head"><h2 class="h-section">${S.invite?.code ? T('الدعوة بانتظار المديرة', 'Invite awaiting your assistant') : T('ادعُ المديرة التنفيذية', 'Invite your assistant')}</h2></div><p class="muted" style="margin:0 0 12px;font-size:14px">${S.invite?.code ? T('أُنشئت الدعوة ولم تدخل بعد. يمكنك إعادة إرسالها.', "The invite is ready but she hasn't joined yet. You can send it again.") : T('رابط دعوة واحد ترسله لها، فتضع كلمة مرورها وتبدأ ترتيب مهامك.', 'Send her one invite link; she sets her own password and starts organizing your tasks.')}</p><a class="btn btn-line btn-block" href="#/settings">${ic('users')}${S.invite?.code ? T('عرض الدعوة', 'View invite') : T('إنشاء الدعوة', 'Create invite')}</a></section>` : '';
+  const inviteNudge = isCEO() && !eaProfile() ? `<section class="panel invite-nudge"><div class="panel-head"><h2 class="h-section">${pendingInv() ? T('الدعوة بانتظار المديرة', 'Invite awaiting your assistant') : T('ادعُ المديرة التنفيذية', 'Invite your assistant')}</h2></div><p class="muted" style="margin:0 0 12px;font-size:14px">${pendingInv() ? T('أُنشئت الدعوة ولم تدخل بعد. يمكنك إعادة إرسالها.', "The invite is ready but she hasn't joined yet. You can send it again.") : T('رابط دعوة واحد ترسله لها، فتضع كلمة مرورها وتبدأ ترتيب مهامك.', 'Send her one invite link; she sets her own password and starts organizing your tasks.')}</p><a class="btn btn-line btn-block" href="#/settings">${ic('users')}${pendingInv() ? T('عرض الدعوة', 'View invite') : T('إنشاء الدعوة', 'Create invite')}</a></section>` : '';
   const evBlock = `<section class="panel">
       <div class="panel-head"><h2 class="h-section">${T('مواعيد اليوم', "Today's schedule")}</h2><button class="link-btn" data-act="new-event">${T('+ موعد', '+ Event')}</button></div>
       ${d.events.length ? `<div class="timeline">${d.events.map(eventHTML).join('')}</div>` : `<p class="dim" style="margin:0">${T('لا مواعيد اليوم.', 'No events today.')}</p>`}</section>`;
@@ -856,27 +881,41 @@ const inviteLink = (code) => `${location.origin}${location.pathname}?invite=${co
 function inviteMsg(inv) {
   return `مرحباً${inv.name ? ' ' + inv.name : ''}،\nأدعوكِ للانضمام إلى المكتب التنفيذي لترتيب المهام والمواعيد والموافقات والتقرير اليومي.\nافتحي الرابط التالي وضعي كلمة المرور لحسابك:\n${inviteLink(inv.code)}`;
 }
-function eaPanelHTML() {
-  const ea = eaProfile(), inv = S.invite;
-  let body;
-  if (ea) {
-    body = `<p dir="auto" style="margin:0 0 6px;font-weight:600">${esc(displayName(ea) || T('المديرة التنفيذية', 'Executive Assistant'))}</p><p class="dim ltr-field" style="margin:0 0 10px">${esc(ea.email)}</p><span class="status-chip st-approved">${T('قبلت الدعوة وحسابها مفعّل', 'Invite accepted, account active')}</span>`;
-  } else if (inv && inv.code) {
-    const msg = inviteMsg(inv);
-    body = `<p dir="auto" style="margin:0 0 4px;font-weight:600">${esc(inv.name || T('المديرة التنفيذية', 'Executive Assistant'))}</p><p class="dim ltr-field" style="margin:0 0 12px">${esc(inv.email)}</p>
-      <span class="status-chip st-pending">${T('الدعوة جاهزة — بانتظار أن تفتح الرابط', 'Invite ready — waiting for her to open it')}</span>
-      <div class="field" style="margin-top:14px"><span class="lbl">${T('رابط الدعوة', 'Invite link')}</span><input class="input" readonly value="${esc(inviteLink(inv.code))}" style="direction:ltr;text-align:left;font-size:13px" onclick="this.select()"></div>
-      <div class="invite-actions">
-        <a class="btn btn-gold" href="https://wa.me/?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">${ic('phone')}${T('إرسال عبر واتساب', 'Send via WhatsApp')}</a>
-        <a class="btn btn-line" href="mailto:${encodeURIComponent(inv.email)}?subject=${encodeURIComponent('دعوة للمكتب التنفيذي')}&body=${encodeURIComponent(msg)}">${ic('doc')}${T('إرسال بالبريد', 'Send by email')}</a>
-        <button class="btn btn-ghost" data-act="invite-copy">${ic('link')}${T('نسخ الدعوة', 'Copy invite')}</button>
-      </div>
-      <button class="link-btn" data-act="ea-reset" style="margin-top:8px">${T('دعوة بريد آخر', 'Invite a different email')}</button>`;
-  } else {
-    body = `<p class="muted" style="margin:0 0 12px;font-size:14px">${T('اكتب اسمها وبريدها، فيُنشأ لها رابط دعوة ترسله عبر واتساب أو البريد. تفتح الرابط وتضع كلمة مرورها بنفسها، ولا يدخل غيرها به.', 'Enter her name and email to create an invite link you can send by WhatsApp or email. She opens it and sets her own password; nobody else can use it.')}</p>
-      <form class="form" data-form="ea"><div class="field"><label for="ean">${T('اسمها', 'Her name')}</label><input class="input" id="ean" name="name" dir="auto" required></div><div class="field"><label for="eae">${T('بريدها', 'Her email')}</label><input class="input ltr-field" id="eae" name="email" type="email" required></div><p class="err" data-err></p><div class="form-actions"><button class="btn btn-gold" type="submit">${ic('users')}${T('إنشاء الدعوة', 'Create invite')}</button></div></form>`;
+const fmtStamp = (iso) => (iso ? new Intl.DateTimeFormat(LOC_TIME(), { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: TZ }).format(new Date(iso)) : '');
+function userRowHTML(x) {
+  const isMe = x.id && x.id === S.profile.id;
+  const name = (isAr() ? x.name : x.name_en || x.name) || x.email;
+  if (x.code !== undefined) {
+    const opened = !!x.opened_at, msg = inviteMsg(x);
+    return `<div class="user-row">
+      <div class="u-head"><span class="u-av">${ic('clock')}</span><div class="u-id"><b dir="auto">${esc(name)}</b><span class="ltr-field">${esc(x.email)}</span></div></div>
+      <div class="u-status"><span class="status-chip ${opened ? 'st-info' : 'st-pending'}">${opened ? T('فُتح الرابط — لم يُنشأ الحساب بعد', 'Link opened — account not created yet') : T('بانتظار فتح الرابط', 'Waiting for the link to be opened')}</span></div>
+      <dl class="u-meta"><div><dt>${T('أُرسلت الدعوة', 'Invited')}</dt><dd>${esc(fmtStamp(x.invited_at))}</dd></div><div><dt>${T('فُتح الرابط', 'Link opened')}</dt><dd>${opened ? esc(fmtStamp(x.opened_at)) : T('لم يُفتح بعد', 'Not yet')}</dd></div></dl>
+      <div class="field" style="margin:10px 0 0"><span class="lbl">${T('رابط الدعوة', 'Invite link')}</span><input class="input" readonly value="${esc(inviteLink(x.code))}" style="direction:ltr;text-align:left;font-size:13px" onclick="this.select()"></div>
+      <div class="u-actions">
+        <a class="btn btn-gold btn-sm" href="https://wa.me/?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">${ic('phone')}${T('واتساب', 'WhatsApp')}</a>
+        <a class="btn btn-line btn-sm" href="mailto:${encodeURIComponent(x.email)}?subject=${encodeURIComponent('دعوة للمكتب التنفيذي')}&body=${encodeURIComponent(msg)}">${ic('doc')}${T('البريد', 'Email')}</a>
+        <button class="btn btn-ghost btn-sm" data-act="invite-copy" data-email="${esc(x.email)}">${ic('link')}${T('نسخ', 'Copy')}</button>
+        <button class="btn btn-ghost btn-sm u-del" data-act="member-remove" data-email="${esc(x.email)}" data-label="${esc(T('دعوة', 'invite for') + ' ' + name)}">${ic('trash')}${T('إلغاء الدعوة', 'Cancel invite')}</button>
+      </div></div>`;
   }
-  return `<section class="panel" id="ea-panel"><div class="panel-head"><h2 class="h-section">${T('المديرة التنفيذية', 'Executive Assistant')}</h2></div>${body}</section>`;
+  const ceo = x.role === 'ceo';
+  return `<div class="user-row">
+    <div class="u-head"><span class="u-av ${ceo ? 'ceo' : ''}">${esc((name || '?').replace(/^د\.\s*/, '').trim().charAt(0))}</span><div class="u-id"><b dir="auto">${esc(name)}</b><span class="ltr-field">${esc(x.email)}</span></div></div>
+    <div class="u-status"><span class="status-chip st-approved">${ceo ? (isMe ? T('أنت — المدير التنفيذي', 'You — CEO') : T('المدير التنفيذي', 'CEO')) : T('قُبلت الدعوة — الحساب مفعّل', 'Invite accepted — account active')}</span></div>
+    <dl class="u-meta"><div><dt>${T('أنشأ الحساب', 'Joined')}</dt><dd>${esc(fmtStamp(x.joined_at))}</dd></div><div><dt>${T('آخر دخول', 'Last sign-in')}</dt><dd>${x.last_sign_in_at ? esc(relTime(x.last_sign_in_at)) : T('لم يدخل بعد', 'Not yet')}</dd></div></dl>
+    ${ceo ? '' : `<div class="u-actions"><button class="btn btn-ghost btn-sm u-del" data-act="member-remove" data-email="${esc(x.email)}" data-label="${esc(name)}">${ic('trash')}${T('حذف المستخدم', 'Delete user')}</button></div>`}
+  </div>`;
+}
+function usersPanelHTML() {
+  const m = S.members;
+  const head = `<div class="panel-head"><h2 class="h-section">${T('المستخدمون', 'Users')}</h2><button class="icon-btn" data-act="members-refresh" aria-label="${T('تحديث', 'Refresh')}" title="${T('تحديث', 'Refresh')}">${ic('refresh')}</button></div>`;
+  const rows = m ? [...(m.members || []), ...(m.invites || [])] : [];
+  const list = m ? `<div class="user-list">${rows.map(userRowHTML).join('')}</div>` : `<p class="dim" style="margin:0 0 12px">${T('تعذّر تحميل قائمة المستخدمين. اضغط تحديث.', "Couldn't load the users list. Press refresh.")}</p>`;
+  const form = `<div class="u-invite"><h3 class="h-sub">${T('دعوة مستخدم جديد', 'Invite a new user')}</h3>
+    <form class="form" data-form="ea"><div class="field"><label for="ean">${T('الاسم', 'Name')}</label><input class="input" id="ean" name="name" dir="auto" required></div><div class="field"><label for="eae">${T('البريد', 'Email')}</label><input class="input ltr-field" id="eae" name="email" type="email" required></div><p class="err" data-err></p><div class="form-actions"><button class="btn btn-gold" type="submit">${ic('users')}${T('إنشاء الدعوة', 'Create invite')}</button></div></form>
+    <p class="dim" style="margin:10px 0 0;font-size:13px">${T('لا يدخل المكتب إلا من تدعوه أنت، ببريده وكلمة مرور يضعها بنفسه. رابط الدعوة يعمل مرة واحدة، والحذف يقطع الدخول فوراً.', 'Only people you invite can enter, with their email and a password they set. An invite link works once, and deleting a user cuts their access at once.')}</p></div>`;
+  return `<section class="panel" id="users-panel">${head}${list}${form}</section>`;
 }
 
 function viewSettings() {
@@ -906,7 +945,7 @@ function viewSettings() {
             <div class="field"><span class="lbl">${T('البريد', 'Email')}</span><div class="input ltr-field" style="color:var(--sand)">${esc(S.profile.email)}</div></div>
             <div class="form-actions"><button class="btn btn-line" type="submit">${T('حفظ الاسم', 'Save name')}</button><button class="btn btn-ghost" type="button" data-act="logout">${ic('out')}${T('تسجيل الخروج', 'Sign out')}</button></div>
           </form></section>
-        ${isCEO() ? eaPanelHTML() : ''}
+        ${isCEO() ? usersPanelHTML() : ''}
         <section class="panel"><div class="panel-head"><h2 class="h-section">${T('على شاشة الجوال', 'On your phone')}</h2></div>
           <p class="muted" style="margin:0;font-size:14px">${T('في آيفون: افتح الموقع في سفاري، اضغط زر المشاركة، ثم «إضافة إلى الشاشة الرئيسية». في أندرويد: من قائمة كروم اختر «إضافة إلى الشاشة الرئيسية». بعدها يفتح المكتب كتطبيق مستقل.', 'On iPhone: open the site in Safari, tap Share, then “Add to Home Screen”. On Android: in the Chrome menu choose “Add to Home screen”. The office then opens like an app.')}</p></section>
       </div>
@@ -1155,9 +1194,16 @@ async function submitForm(form) {
       Object.assign(S.profile, r); upsert(S.profiles, r); toast(T('حُفظ الاسم.', 'Name saved.'), { icon: 'check' }); render(); return;
     } else if (kind === 'ea') {
       if (!/^\S+@\S+\.\S+$/.test(v.email || '')) throw new UserError(T('اكتب بريداً إلكترونياً صحيحاً.', 'Enter a valid email address.'));
-      const code = await api.rpc('set_ea_email', { p_email: v.email, p_name: v.name });
-      S.invite = { email: v.email.toLowerCase(), name: v.name, code, accepted: false };
-      toast(T('الدعوة جاهزة. أرسلها عبر واتساب أو البريد.', 'Invite ready. Send it by WhatsApp or email.'), { icon: 'check' }); render(); return;
+      let r;
+      try { r = await api.rpc('invite_member', { p_email: v.email, p_name: v.name }); }
+      catch (ex) {
+        const m = ex?.message || '';
+        if (m.includes('ALREADY_MEMBER')) throw new UserError(T('لهذا البريد حساب مفعّل بالفعل.', 'This email already has an active account.'));
+        if (m.includes('IS_CEO')) throw new UserError(T('هذا بريد المدير التنفيذي.', "That's the CEO's email."));
+        throw ex;
+      }
+      await refreshMembers();
+      toast(r?.status === 'restored' ? T('أُعيد تفعيل الحساب، ويدخل بكلمة مروره السابقة.', 'Access restored; they sign in with their previous password.') : T('الدعوة جاهزة. أرسلها من القائمة عبر واتساب أو البريد.', 'Invite ready. Send it from the list by WhatsApp or email.'), { icon: 'check' }); render(); return;
     }
     closeSheet(); render();
   } catch (e) {
@@ -1188,8 +1234,8 @@ function toggleNotif(open = !S.ui.notifOpen) {
     if (unreadNotifs()) { api.readAll().then(() => { S.notifications.forEach((n) => (n.read_at = n.read_at || nowISO())); }).catch(() => {}); }
   } else render();
 }
-const NIC = { task_new: 'list', task_done: 'check', task_started: 'play', task_postponed: 'moon', approval_new: 'stamp', approval_decided: 'stamp', report_new: 'doc', event_new: 'cal' };
-const NTITLE = () => ({ task_new: T('مهمة جديدة', 'New task'), task_done: T('تم إنجاز مهمة', 'Task completed'), task_started: T('بدأ العمل على مهمة', 'Task started'), task_postponed: T('تأجيل مهمة', 'Task postponed'), approval_new: T('طلب موافقة جديد', 'New approval request'), report_new: T('تقرير يومي جديد', 'New daily report'), event_new: T('موعد جديد في التقويم', 'New calendar event') });
+const NIC = { task_new: 'list', task_done: 'check', task_started: 'play', task_postponed: 'moon', approval_new: 'stamp', approval_decided: 'stamp', report_new: 'doc', event_new: 'cal', member_joined: 'users' };
+const NTITLE = () => ({ task_new: T('مهمة جديدة', 'New task'), task_done: T('تم إنجاز مهمة', 'Task completed'), task_started: T('بدأ العمل على مهمة', 'Task started'), task_postponed: T('تأجيل مهمة', 'Task postponed'), approval_new: T('طلب موافقة جديد', 'New approval request'), report_new: T('تقرير يومي جديد', 'New daily report'), event_new: T('موعد جديد في التقويم', 'New calendar event'), member_joined: T('قُبلت الدعوة وأُنشئ الحساب', 'Invite accepted, account created') });
 function notifTitle(n) {
   if (n.kind === 'approval_decided') return isAr() ? n.title : ({ 'تمت الموافقة': 'Approved', 'تم الرفض': 'Rejected', 'مطلوب توضيح': 'More info needed' }[n.title] || 'Request updated');
   return NTITLE()[n.kind] || n.title;
@@ -1275,8 +1321,17 @@ const H = {
   'notif-open': (el) => openLink(el.dataset.link),
   'co-new': () => companySheet(),
   'co-edit': (el) => companySheet(S.companies.find((c) => c.id === el.dataset.id)),
-  'invite-copy': async () => { try { await navigator.clipboard.writeText(inviteMsg(S.invite)); toast(T('نُسخت الدعوة مع الرابط. الصقها في أي محادثة.', 'Invite copied with its link. Paste it into any chat.'), { icon: 'link' }); } catch (e) { toast(T('تعذّر النسخ. انسخ الرابط من الخانة يدوياً.', "Couldn't copy. Copy the link from the box instead."), { icon: 'alert' }); } },
-  'ea-reset': () => { S.invite = null; render(); },
+  'invite-copy': async (el) => { const inv = S.members?.invites?.find((x) => x.email === el.dataset.email); if (!inv) return; try { await navigator.clipboard.writeText(inviteMsg(inv)); toast(T('نُسخت الدعوة مع الرابط. الصقها في أي محادثة.', 'Invite copied with its link. Paste it into any chat.'), { icon: 'link' }); } catch (e) { toast(T('تعذّر النسخ. انسخ الرابط من الخانة يدوياً.', "Couldn't copy. Copy the link from the box instead."), { icon: 'alert' }); } },
+  'member-remove': async (el) => {
+    if (!confirmInline(el.dataset.label)) return;
+    el.disabled = true;
+    try {
+      const r = await api.rpc('remove_member', { p_email: el.dataset.email });
+      await refreshMembers();
+      toast(r === 'removed' ? T('حُذف المستخدم، ولم يعد يستطيع الدخول.', 'User deleted; they can no longer sign in.') : T('أُلغيت الدعوة، ورابطها لم يعد يعمل.', 'Invite cancelled; its link no longer works.'), { icon: 'trash' });
+    } catch (e) { el.disabled = false; console.error(e); toast(T('تعذّر الحذف. أعد المحاولة.', "Couldn't delete. Try again."), { icon: 'alert' }); }
+  },
+  'members-refresh': async () => { await refreshMembers(); toast(T('حُدّثت القائمة.', 'List updated.'), { icon: 'check' }); },
   'logout': async () => { if (DEMO) { location.href = location.pathname; return; } await sb.auth.signOut(); location.hash = ''; location.reload(); },
 };
 document.addEventListener('click', (e) => {
@@ -1299,7 +1354,7 @@ document.addEventListener('input', (e) => {
   if (e.target.id === 'taskSearch') { S.ui.filter.q = e.target.value; const g = $('#taskGroups'); if (g) g.innerHTML = taskGroupsHTML(); }
   if (e.target.name === 'due_date') { const q = e.target.form?.querySelector('[data-pick="_q"]'); q?.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === e.target.value)); }
 });
-window.addEventListener('hashchange', () => { closeSheet(); render(); window.scrollTo(0, 0); });
+window.addEventListener('hashchange', () => { closeSheet(); render(); window.scrollTo(0, 0); if (route().id === 'settings') refreshMembers(); });
 
 /* ------------------------------------------------------------------ auth */
 function authErr(e) {
@@ -1327,7 +1382,7 @@ function renderAuth(mode = 'login', msg = '') {
   const email = `<div class="field"><label for="em">${T('البريد الإلكتروني', 'Email')}</label><input class="input ltr-field" id="em" name="email" type="email" required autocomplete="email" ${mode === 'invite' ? `value="${esc(S.inviteInfo?.email || '')}" readonly` : ''}></div>`;
   const body = {
     login: `${email}${pw('password', 'current-password')}<button class="btn btn-gold btn-block" type="submit">${T('دخول', 'Sign in')}</button>
-      <div class="auth-alt"><button type="button" data-mode="signup">${T('أول دخول؟ أنشئ كلمة المرور', 'First time? Set your password')}</button><button type="button" data-mode="reset">${T('نسيت كلمة المرور', 'Forgot password')}</button></div>`,
+      <div class="auth-alt"><button type="button" data-mode="reset">${T('نسيت كلمة المرور', 'Forgot password')}</button></div>`,
     signup: `${email}${pw('password', 'new-password')}${pw('password2', 'new-password', T('أعد كتابة كلمة المرور', 'Repeat password'))}<button class="btn btn-gold btn-block" type="submit">${T('إنشاء كلمة المرور والدخول', 'Set password and sign in')}</button>
       <div class="auth-alt"><button type="button" data-mode="login">${T('لدي كلمة مرور، أريد الدخول', 'I have a password, sign in')}</button></div>`,
     reset: `${email}<button class="btn btn-gold btn-block" type="submit">${T('أرسل رابط الاستعادة', 'Send reset link')}</button><div class="auth-alt"><button type="button" data-mode="login">${T('العودة لتسجيل الدخول', 'Back to sign in')}</button></div>`,
@@ -1360,7 +1415,7 @@ function renderAuth(mode = 'login', msg = '') {
       } else if (mode === 'signup' || mode === 'invite') {
         const { data: ok, error: e1 } = await sb.rpc('email_allowed', { p_email: v.email }); if (e1) throw e1;
         if (!ok) { err.textContent = T('هذا البريد غير مصرّح له بدخول المكتب.', 'This email is not allowed into the office.'); return; }
-        const { data, error } = await sb.auth.signUp({ email: v.email, password: v.password, options: { emailRedirectTo: location.origin + location.pathname } }); if (error) throw error;
+        const { data, error } = await sb.auth.signUp({ email: v.email, password: v.password, options: { emailRedirectTo: location.origin + location.pathname, data: { invite_code: params.get('invite') || '' } } }); if (error) throw error;
         if (data.session) await enter(data.session);
         else renderAuth('login', T('أرسلنا رابط تأكيد إلى بريدك. افتحه ثم سجّل الدخول.', 'We sent a confirmation link to your email. Open it, then sign in.'));
       } else if (mode === 'reset') {
