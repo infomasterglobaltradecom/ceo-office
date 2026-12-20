@@ -1,4 +1,4 @@
-const CACHE = 'office-v12';
+const CACHE = 'office-v13';
 const SHELL = ['./', 'index.html', 'assets/styles.css?v=4', 'assets/app.js?v=4', 'assets/supabase.js', 'icons/favicon.svg',
   'assets/fonts/plex-ar-400.woff2', 'assets/fonts/plex-ar-500.woff2', 'assets/fonts/plex-ar-600.woff2', 'assets/fonts/kufi-ar-500.woff2', 'assets/fonts/kufi-ar-700.woff2'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });

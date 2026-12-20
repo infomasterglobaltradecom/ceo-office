@@ -50,6 +50,7 @@ const P = {
   clip: '<path d="M20.5 11.5l-8.3 8.3a5.3 5.3 0 0 1-7.5-7.5l8.6-8.6a3.6 3.6 0 0 1 5.1 5.1l-8.5 8.5a1.8 1.8 0 0 1-2.6-2.6l7.8-7.8"/>',
   archive: '<rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4"/>',
   restore: '<path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4"/>',
+  download: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
   file: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>',
   history: '<path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1L3.5 8.3M3.5 3.8v4.5H8"/><path d="M12 7.5V12l3 2"/>',
   alert: '<path d="M12 3l9.5 17h-19z"/><path d="M12 10v4M12 17.5v.5"/>',
@@ -1219,6 +1220,7 @@ function taskSheet(t = null, preset = {}) {
     <div class="field"><label for="td">${T('تفاصيل', 'Details')}</label><textarea class="textarea" id="td" name="details" dir="auto" placeholder="${T('اختياري', 'Optional')}">${esc(v.details || '')}</textarea></div>
     <div class="field"><span class="lbl">${T('المرفقات', 'Attachments')}</span>
       <div class="files" data-files>${t ? S.task_files.filter((f) => f.task_id === t.id).map((f) => fileChip(f)).join('') : ''}</div>
+      <div class="file-dl" data-filebar></div>
       <div class="file-row"><label class="btn btn-line btn-sm" for="tfile">${ic('clip')}${T('إرفاق ملف', 'Attach a file')}</label><span class="dim">${T('PDF أو صورة أو Excel أو Word، حتى 25 ميجابايت', 'PDF, image, Excel or Word, up to 25 MB')}</span></div>
       <input type="file" id="tfile" multiple accept="${FILE_ACCEPT}" hidden></div>
     <p class="err" data-err></p>
@@ -1236,13 +1238,44 @@ function taskSheet(t = null, preset = {}) {
       if (!ok.length) return;
       if (form.dataset.id) uploadFiles(form.dataset.id, ok, box); else { form._queue.push(...ok); form._drawQueue(); }
     });
-    signLinks(box);
+    box.addEventListener('change', (e) => { if (e.target.classList.contains('fsel')) drawFileBar(form); });
+    signLinks(box); drawFileBar(form);
   });
 }
 // one attachment: a link once signed; a queued file (not uploaded yet) can be taken off the list
 function fileChip(f, qi = -1) {
-  const ext = fileExt(f.name).toUpperCase(), q = qi >= 0;
-  return `<${q ? 'span' : 'a'} class="fchip ${q ? 'q' : ''}" ${q ? '' : `data-path="${esc(f.path)}" target="_blank" rel="noopener"`}>${ic('file')}<b class="fext">${esc(ext || '?')}</b><span class="fname" dir="auto">${esc(f.name)}</span><small dir="ltr">${fmtSize(f.size)}</small>${q ? `<button type="button" class="fx" data-act="file-unqueue" data-i="${qi}" aria-label="${T('إزالة من القائمة', 'Remove from list')}">×</button>` : ''}</${q ? 'span' : 'a'}>`;
+  const ext = fileExt(f.name).toUpperCase();
+  const inner = `${ic('file')}<b class="fext">${esc(ext || '?')}</b><span class="fname" dir="auto">${esc(f.name)}</span><small dir="ltr">${fmtSize(f.size)}</small>`;
+  if (qi >= 0) return `<span class="fchip q">${inner}<button type="button" class="fx" data-act="file-unqueue" data-i="${qi}" aria-label="${T('إزالة من القائمة', 'Remove from list')}">×</button></span>`;
+  return `<span class="fchip saved" data-fid="${esc(f.id)}"><input type="checkbox" class="fsel" value="${esc(f.id)}" aria-label="${T('تحديد ', 'Select ')}${esc(f.name)}"><a class="flink" data-path="${esc(f.path)}" target="_blank" rel="noopener" title="${T('فتح', 'Open')}">${inner}</a><button type="button" class="fdl" data-act="file-dl-one" data-id="${esc(f.id)}" aria-label="${T('تحميل ', 'Download ')}${esc(f.name)}" title="${T('تحميل', 'Download')}">${ic('download')}</button></span>`;
+}
+// download buttons under the attachments: all of them, or only the ticked ones
+function drawFileBar(form) {
+  const bar = form?.querySelector('[data-filebar]'); if (!bar) return;
+  const box = form.querySelector('[data-files]'), saved = box.querySelectorAll('.fchip.saved').length, sel = box.querySelectorAll('.fsel:checked').length;
+  box.classList.toggle('one', saved < 2);
+  bar.innerHTML = !saved ? '' : saved === 1 ? `<button type="button" class="btn btn-ghost btn-sm" data-act="file-dl-all">${ic('download')}${T('تحميل الملف', 'Download the file')}</button>`
+    : `<button type="button" class="btn btn-ghost btn-sm" data-act="file-dl-all">${ic('download')}${T(`تحميل الكل (${saved})`, `Download all (${saved})`)}</button><button type="button" class="btn btn-ghost btn-sm" data-act="file-dl-sel" ${sel ? '' : 'disabled'}>${ic('download')}${sel ? T(`تحميل المحدد (${sel})`, `Download selected (${sel})`) : T('حدّد ملفات لتحميلها', 'Tick files to download them')}</button>`;
+}
+const saveBlob = (blob, name) => { const u = URL.createObjectURL(blob), a = document.createElement('a'); a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); };
+let zipLib = null;
+// the zip library loads only when several files are downloaded together
+const loadZip = () => (zipLib ||= new Promise((res, rej) => { if (window.JSZip) return res(window.JSZip); const sc = document.createElement('script'); sc.src = 'assets/vendor/jszip.min.js'; sc.onload = () => res(window.JSZip); sc.onerror = () => { zipLib = null; rej(new Error('zip')); }; document.head.appendChild(sc); }));
+const zipNameFor = (form) => `${((form.querySelector('[name=title]')?.value || '').replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 60) || T('مهمة', 'Task'))} - ${T('مرفقات', 'attachments')}.zip`;
+async function downloadFiles(files, zipName) {
+  if (!files.length) return;
+  if (files.length > 1) toast(T(`جارٍ تجهيز ${files.length} ملفات في ملف مضغوط واحد…`, `Bundling ${files.length} files into one zip…`), { icon: 'download' });
+  let blobs;
+  try {
+    const urls = await api.fileUrls(files.map((f) => f.path));
+    blobs = await Promise.all(urls.map((u) => fetch(u).then((r) => { if (!r.ok) throw new Error(r.status); return r.blob(); })));
+  } catch (e) { console.error(e); return toast(T('تعذّر التحميل. أعد المحاولة.', "Couldn't download. Try again."), { icon: 'alert' }); }
+  if (files.length === 1) return saveBlob(blobs[0], files[0].name);
+  try {
+    const JSZip = await loadZip(), zip = new JSZip(), used = new Set();
+    files.forEach((f, i) => { let n = f.name, k = 1; while (used.has(n)) n = f.name.replace(/(\.[^.]*)?$/, ` (${++k})$1`); used.add(n); zip.file(n, blobs[i]); });
+    saveBlob(await zip.generateAsync({ type: 'blob' }), zipName);
+  } catch (e) { console.error(e); files.forEach((f, i) => setTimeout(() => saveBlob(blobs[i], f.name), i * 400)); }
 }
 function fileOk(file) {
   if (!fileMime(file)) { toast(T(`نوع الملف ${file.name} غير مدعوم. المسموح: PDF والصور وExcel وWord.`, `${file.name} isn't a supported type. Use PDF, images, Excel or Word.`), { icon: 'alert' }); return false; }
@@ -1250,7 +1283,7 @@ function fileOk(file) {
   return true;
 }
 async function signLinks(box) {
-  const as = [...box.querySelectorAll('a.fchip[data-path]:not([href])')];
+  const as = [...box.querySelectorAll('a.flink[data-path]:not([href])')];
   if (!as.length) return;
   try { const urls = await api.fileUrls(as.map((a) => a.dataset.path)); as.forEach((a, i) => { if (urls[i]) a.href = urls[i]; }); } catch (e) { console.error(e); }
 }
@@ -1262,7 +1295,7 @@ async function uploadFiles(taskId, files, box) {
     try { const r = await api.upload(taskId, file); upsert(S.task_files, r); n++; if (ph) ph.outerHTML = fileChip(r); }
     catch (e) { console.error(e); ph?.remove(); toast(T(`تعذّر رفع ${file.name}. أعد المحاولة.`, `Couldn't upload ${file.name}. Try again.`), { icon: 'alert' }); }
   }
-  if (box) { signLinks(box); if (n) toast(T(n === 1 ? 'أُرفق الملف بالمهمة.' : `أُرفقت ${n} ملفات بالمهمة.`, n === 1 ? 'File attached to the task.' : `${n} files attached to the task.`), { icon: 'clip' }); }
+  if (box) { signLinks(box); drawFileBar(box.closest('form')); if (n) toast(T(n === 1 ? 'أُرفق الملف بالمهمة.' : `أُرفقت ${n} ملفات بالمهمة.`, n === 1 ? 'File attached to the task.' : `${n} files attached to the task.`), { icon: 'clip' }); }
   return n;
 }
 // archive or restore a task, event or approval request (nothing is deleted)
@@ -1589,6 +1622,9 @@ const H = {
   'task-tomorrow': (el) => taskAction(el.dataset.id, 'tomorrow'),
   'task-archive': (el) => setArchived('tasks', el.dataset.id, true),
   'task-restore': (el) => setArchived('tasks', el.dataset.id, false),
+  'file-dl-one': (el) => { const f = S.task_files.find((x) => x.id === el.dataset.id); if (f) downloadFiles([f]); },
+  'file-dl-sel': (el) => { const form = el.closest('form'), ids = [...form.querySelectorAll('.fsel:checked')].map((i) => i.value); downloadFiles(S.task_files.filter((f) => ids.includes(f.id)), zipNameFor(form)); },
+  'file-dl-all': (el) => { const form = el.closest('form'), ids = [...form.querySelectorAll('.fchip.saved')].map((c) => c.dataset.fid); downloadFiles(S.task_files.filter((f) => ids.includes(f.id)), zipNameFor(form)); },
   'file-unqueue': (el) => { const f = el.closest('form'); f._queue.splice(Number(el.dataset.i), 1); f._drawQueue(); },
   'ev-open': (el) => eventSheet(findAny('events', el.dataset.id)),
   'ev-archive': (el) => setArchived('events', el.dataset.id, true),
