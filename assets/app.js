@@ -47,6 +47,11 @@ const P = {
   eyeOff: '<path d="M3 3l18 18M10.6 5.1A10.7 10.7 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4M6.6 6.6A17 17 0 0 0 2 12s3.6 7 10 7a10 10 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
   edit: '<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',
   trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/>',
+  clip: '<path d="M20.5 11.5l-8.3 8.3a5.3 5.3 0 0 1-7.5-7.5l8.6-8.6a3.6 3.6 0 0 1 5.1 5.1l-8.5 8.5a1.8 1.8 0 0 1-2.6-2.6l7.8-7.8"/>',
+  archive: '<rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4"/>',
+  restore: '<path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4"/>',
+  file: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>',
+  history: '<path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1L3.5 8.3M3.5 3.8v4.5H8"/><path d="M12 7.5V12l3 2"/>',
   alert: '<path d="M12 3l9.5 17h-19z"/><path d="M12 10v4M12 17.5v.5"/>',
   spark: '<path d="M12 3l2.2 6.3L20.5 12l-6.3 2.2L12 20.5l-2.2-6.3L3.5 12l6.3-2.7z"/>',
   users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M21.5 20a6.5 6.5 0 0 0-4-6"/>',
@@ -150,6 +155,16 @@ const pendingInv = () => S.members?.invites?.[0] || null;
 const isOpen = (t) => t.status !== 'done';
 const mineRole = () => (isCEO() ? 'ceo' : 'ea');
 const ownerTag = (t) => (t.owner === 'ea' ? `<span class="owner-tag">${isCEO() ? T('عند المديرة', 'With assistant') : T('مهمتي', 'Mine')}</span>` : '');
+// put a row in its live list, or in the archive when it carries archived_at
+function place(t, row) {
+  if (!ARCH.includes(t)) return upsert(S[t], row);
+  if (row.archived_at) { S[t] = S[t].filter((x) => x.id !== row.id); upsert(S.arch[t], row); }
+  else { S.arch[t] = S.arch[t].filter((x) => x.id !== row.id); upsert(S[t], row); }
+}
+const findAny = (t, id) => S[t].find((x) => x.id === id) || (S.arch?.[t] || []).find((x) => x.id === id);
+let fcLen = -1, fcMap = new Map();
+const fileCount = (id) => { if (fcLen !== S.task_files.length) { fcMap = new Map(); S.task_files.forEach((f) => fcMap.set(f.task_id, (fcMap.get(f.task_id) || 0) + 1)); fcLen = S.task_files.length; } return fcMap.get(id) || 0; };
+const fmtSize = (b) => (b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round((b || 0) / 1024)) + ' KB');
 function upsert(list, row) { const i = list.findIndex((x) => x.id === row.id); if (i >= 0) list[i] = { ...list[i], ...row }; else list.push(row); }
 const PRI = { urgent: 0, high: 1, normal: 2, low: 3 };
 function sortTasks(a, b) {
@@ -268,7 +283,15 @@ function alertNew(list, { summary = false } = {}) {
 
 /* ------------------------------------------------------------------ data layer */
 let sb = null;
-const TABLES = ['companies', 'tasks', 'events', 'reports', 'approvals', 'notifications', 'email_alerts', 'ai_questions'];
+const TABLES = ['companies', 'tasks', 'events', 'reports', 'approvals', 'notifications', 'email_alerts', 'ai_questions', 'task_files'];
+// nothing is ever deleted: these three are archived instead, and kept in S.arch
+const ARCH = ['tasks', 'events', 'approvals'];
+// files that can be attached to a task
+const FILE_TYPES = { pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', heic: 'image/heic', heif: 'image/heif', xls: 'application/vnd.ms-excel', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', csv: 'text/csv', doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' };
+const FILE_MAX = 25 * 1048576;
+const FILE_ACCEPT = Object.keys(FILE_TYPES).map((e) => '.' + e).join(',') + ',image/*,application/pdf';
+const fileExt = (name) => ((name || '').match(/\.([A-Za-z0-9]{1,8})$/) || [0, ''])[1].toLowerCase();
+const fileMime = (file) => (Object.values(FILE_TYPES).includes(file.type) ? file.type : FILE_TYPES[fileExt(file.name)] || '');
 
 function sbApi() {
   const chk = ({ data, error }) => { if (error) throw error; return data; };
@@ -288,19 +311,25 @@ function sbApi() {
       const opt = async (q) => { const r = await q; return r.error ? null : r.data; };
       const [email_alerts, ai_questions, ai_state] = await Promise.all([
         opt(sb.from('email_alerts').select('*').order('received_at', { ascending: false }).limit(300)),
-        opt(sb.from('ai_questions').select('*').order('created_at', { ascending: false }).limit(30)),
+        opt(sb.from('ai_questions').select('*').order('created_at', { ascending: false }).limit(1000)),
         opt(sb.from('ai_state').select('*').maybeSingle()),
       ]);
+      const task_files = await opt(sb.from('task_files').select('*').order('created_at').limit(5000));
       const email_links = await opt(sb.from('email_links').select('key,url'));
       const mine = chk(me);
       const profile = mine && !mine.removed_at ? mine : null;
       let members = null;
       if (profile?.role === 'ceo') { const r = await sb.rpc('list_members'); members = r.error ? null : r.data; }
-      return { profile, members, profiles: chk(profiles), companies: chk(companies), tasks: chk(tasks), events: chk(events), reports: chk(reports), approvals: chk(approvals), notifications: chk(notifications), email_alerts: email_alerts || [], ai_questions: ai_questions || [], ai_state, email_links };
+      return { profile, members, profiles: chk(profiles), companies: chk(companies), tasks: chk(tasks), events: chk(events), reports: chk(reports), approvals: chk(approvals), notifications: chk(notifications), email_alerts: email_alerts || [], ai_questions: ai_questions || [], ai_state, email_links, task_files: task_files || [] };
     },
     async insert(t, row) { return chk(await sb.from(t).insert(row).select().single()); },
     async update(t, id, patch) { return chk(await sb.from(t).update(patch).eq('id', id).select().single()); },
-    async remove(t, id) { chk(await sb.from(t).delete().eq('id', id)); },
+    async upload(taskId, file) {
+      const ext = fileExt(file.name), path = `${taskId}/${uid()}${ext ? '.' + ext : ''}`, mime = fileMime(file);
+      chk(await sb.storage.from('task-files').upload(path, file, { contentType: mime, upsert: false }));
+      return chk(await sb.from('task_files').insert({ task_id: taskId, path, name: file.name.slice(0, 200), mime, size: file.size }).select().single());
+    },
+    async fileUrls(paths) { const r = await sb.storage.from('task-files').createSignedUrls(paths, 3600); if (r.error) throw r.error; return r.data.map((x) => x.signedUrl); },
     async log(task_id, action, note = null) { await sb.from('task_log').insert({ task_id, action, note }); },
     async readAll() { await sb.from('notifications').update({ read_at: nowISO() }).is('read_at', null).eq('recipient', S.profile.id); },
     async rpc(name, args) { return chk(await sb.rpc(name, args)); },
@@ -317,16 +346,17 @@ function demoApi() {
     { email: 'mona@example.com', name: 'منى', code: 'demo6f5e4d3c2b1a', invited_at: new Date(Date.now() - 26 * 36e5).toISOString(), opened_at: null },
   ] : [];
   const demoEyes = demoEyesSeed(db);
-  db.email_alerts = demoEyes.alerts; db.ai_questions = demoEyes.questions;
+  db.email_alerts = demoEyes.alerts; db.ai_questions = demoEyes.questions; db.task_files = []; const blobs = {};
   const demoMembers = () => ({
     members: db.profiles.filter((p) => !p.removed_at).map((p) => ({ id: p.id, email: p.email, role: p.role, name: p.full_name, name_en: p.name_en, joined_at: new Date(Date.now() - 2 * 864e5).toISOString(), last_sign_in_at: p.role === 'ceo' ? nowISO() : new Date(Date.now() - 5 * 36e5).toISOString() })),
     invites: demoInv.map((x) => ({ ...x })),
   });
   return {
-    async loadAll() { return { profile: me, members: role === 'ceo' ? demoMembers() : null, ai_state: demoEyes.state, ...JSON.parse(JSON.stringify({ profiles: db.profiles, companies: db.companies, tasks: db.tasks, events: db.events, reports: db.reports, approvals: db.approvals, notifications: db.notifications.filter((n) => n.recipient === me.id), email_alerts: db.email_alerts, ai_questions: db.ai_questions })) }; },
+    async loadAll() { return { profile: me, members: role === 'ceo' ? demoMembers() : null, ai_state: demoEyes.state, ...JSON.parse(JSON.stringify({ profiles: db.profiles, companies: db.companies, tasks: db.tasks, events: db.events, reports: db.reports, approvals: db.approvals, notifications: db.notifications.filter((n) => n.recipient === me.id), email_alerts: db.email_alerts, ai_questions: db.ai_questions, task_files: db.task_files })) }; },
     async insert(t, row) { const r = { id: uid(), created_at: nowISO(), ...row }; if (t === 'ai_questions') Object.assign(r, { asked_by: me.id, status: 'pending' }); if (t === 'tasks') Object.assign(r, { postpone_count: 0, status: r.status || 'todo', created_by: me.id }); if (t === 'approvals') { r.status = 'pending'; r.requested_by = me.id; } if (t === 'reports') r.created_by = me.id; db[t].push(r); return { ...r }; },
     async update(t, id, patch) { const r = db[t].find((x) => x.id === id); Object.assign(r, patch); if (t === 'approvals' && patch.status) r.decided_at = nowISO(); return { ...r }; },
-    async remove(t, id) { db[t] = db[t].filter((x) => x.id !== id); },
+    async upload(taskId, file) { const path = `${taskId}/${uid()}.${fileExt(file.name)}`; blobs[path] = URL.createObjectURL(file); const r = { id: uid(), task_id: taskId, path, name: file.name, mime: fileMime(file), size: file.size, uploaded_by: me.id, created_at: nowISO() }; db.task_files.push(r); return { ...r }; },
+    async fileUrls(paths) { return paths.map((x) => blobs[x] || ''); },
     async log() {},
     async readAll() { db.notifications.forEach((n) => { if (n.recipient === me.id) n.read_at = n.read_at || nowISO(); }); },
     async rpc(name, a = {}) {
@@ -426,6 +456,8 @@ async function loadData() {
   const d = await api.loadAll();
   S.profile = d.profile; S.profiles = d.profiles || []; S.members = d.members || null; S.ai_state = d.ai_state || null;
   for (const k of TABLES) S[k] = d[k] || [];
+  S.arch = {};
+  for (const t of ARCH) { S.arch[t] = S[t].filter((x) => x.archived_at); S[t] = S[t].filter((x) => !x.archived_at); }
   S.linksOk = Array.isArray(d.email_links);
   S.email_links = isCEO() && S.linksOk ? Object.fromEntries(d.email_links.map((x) => [x.key, x.url])) : {};
   S.notifications.sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
@@ -439,10 +471,10 @@ function subscribe() {
   channel = sb.channel('office-' + S.profile.id);
   channel.on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'profiles' }, (p) => { if (p.new?.id) { upsert(S.profiles, p.new); if (p.new.id === S.profile.id) Object.assign(S.profile, p.new); softRender(); } });
   channel.on('postgres_changes', { event: '*', schema: 'public', table: 'ai_state' }, (p) => { if (p.new && p.new.id) { S.ai_state = p.new; softRender(); } });
-  ['tasks', 'approvals', 'reports', 'events', 'companies', 'email_alerts', 'ai_questions'].forEach((t) =>
+  ['tasks', 'approvals', 'reports', 'events', 'companies', 'email_alerts', 'ai_questions', 'task_files'].forEach((t) =>
     channel.on('postgres_changes', { event: '*', schema: 'public', table: t }, (p) => {
       if (p.eventType === 'DELETE') S[t] = S[t].filter((x) => x.id !== p.old.id);
-      else upsert(S[t], p.new);
+      else place(t, p.new);
       softRender();
     }));
   if (isCEO() && S.linksOk) channel.on('postgres_changes', { event: '*', schema: 'public', table: 'email_links' }, (p) => { if (p.new?.key) { S.email_links[p.new.key] = p.new.url; softRender(); } });
@@ -660,10 +692,10 @@ function render() {
 /* ------------------------------------------------------------------ components */
 function taskHTML(t, { actions = true } = {}) {
   const due = dueLabel(t);
-  const doing = t.status === 'doing';
-  return `<article class="task ${doing ? 'is-doing' : ''} ${t.status === 'done' ? 'is-done' : ''}" style="--c:${esc(coColor(t.company_id))}">
+  const doing = t.status === 'doing', arch = !!t.archived_at, nf = fileCount(t.id);
+  return `<article class="task ${doing ? 'is-doing' : ''} ${t.status === 'done' ? 'is-done' : ''} ${arch ? 'is-archived' : ''}" style="--c:${esc(coColor(t.company_id))}">
     <div class="task-row">
-      <button class="check" data-act="${t.status === 'done' ? 'task-reopen' : 'task-done'}" data-id="${t.id}" aria-label="${t.status === 'done' ? T('إعادة فتح', 'Reopen') : T('تم', 'Done')}">${ic('check')}</button>
+      ${arch ? `<span class="check arch" aria-hidden="true">${ic('archive')}</span>` : `<button class="check" data-act="${t.status === 'done' ? 'task-reopen' : 'task-done'}" data-id="${t.id}" aria-label="${t.status === 'done' ? T('إعادة فتح', 'Reopen') : T('تم', 'Done')}">${ic('check')}</button>`}
       <div class="task-body" data-act="task-open" data-id="${t.id}">
         <h4 dir="auto">${esc(t.title)}</h4>
         <div class="meta">
@@ -672,12 +704,14 @@ function taskHTML(t, { actions = true } = {}) {
           ${doing ? `<span class="doing-pill">${T('قيد التنفيذ', 'In progress')}</span>` : ''}
           ${t.status === 'waiting' ? `<span class="owner-tag">${T('بانتظار طرف آخر', 'Waiting on others')}</span>` : ''}
           ${ownerTag(t)}
+          ${nf ? `<span class="att" title="${T('مرفقات', 'Attachments')}">${ic('clip')}${nf}</span>` : ''}
+          ${arch ? `<span class="arch-tag">${T('في الأرشيف', 'Archived')}</span>` : ''}
           ${t.postpone_count >= 2 && isOpen(t) ? `<span class="post-note">${T('أُجّلت ', 'Postponed ')}${N(t.postpone_count, ['', 'مرة', 'مرتين', 'مرات', 'مرة'], ['', 'once', 'times'])}</span>` : ''}
         </div>
       </div>
       ${t.priority === 'urgent' ? `<span class="prio prio-urgent">${T('عاجل', 'Urgent')}</span>` : t.priority === 'high' ? `<span class="prio prio-high">${T('مهم', 'High')}</span>` : ''}
     </div>
-    ${actions && isOpen(t) ? `<div class="task-actions">
+    ${arch ? `<div class="task-actions"><button class="act" data-act="task-restore" data-id="${t.id}">${ic('restore')}${T('استرجاع من الأرشيف', 'Restore')}</button></div>` : actions && isOpen(t) ? `<div class="task-actions">
       <button class="act act-done" data-act="task-done" data-id="${t.id}">${ic('check')}${T('تم', 'Done')}</button>
       <button class="act" data-act="task-tomorrow" data-id="${t.id}">${ic('moon')}${T('للغد', 'Tomorrow')}</button>
       ${doing ? '' : `<button class="act act-start" data-act="task-start" data-id="${t.id}">${ic('play')}${T('نبدأ الآن', 'Start now')}</button>`}
@@ -689,7 +723,8 @@ const CUR = () => ({ SAR: T('ر.س', 'SAR'), AED: T('د.إ', 'AED'), USD: '$', E
 const ST = () => ({ pending: ['st-pending', T('بانتظار القرار', 'Awaiting decision')], approved: ['st-approved', T('تمت الموافقة', 'Approved')], rejected: ['st-rejected', T('مرفوض', 'Rejected')], info: ['st-info', T('مطلوب توضيح', 'Needs info')] });
 function approvalHTML(a) {
   const st = ST()[a.status];
-  const decide = isCEO() && (a.status === 'pending' || a.status === 'info');
+  const arch = !!a.archived_at;
+  const decide = !arch && isCEO() && (a.status === 'pending' || a.status === 'info');
   return `<article class="appr ${a.urgency === 'urgent' && a.status === 'pending' ? 'urgent' : ''}">
     <div class="appr-top"><span class="co-tag" style="--c:${esc(coColor(a.company_id))}"><span class="cdot"></span>${esc(coName(a.company_id))}</span>
       <span>${a.urgency === 'urgent' && a.status === 'pending' ? `<span class="urgent-flag">${T('عاجل', 'Urgent')}</span> ` : ''}${relTime(a.created_at)}</span></div>
@@ -701,7 +736,7 @@ function approvalHTML(a) {
         <button class="btn btn-gold" data-act="appr-decide" data-v="approved" data-id="${a.id}">${ic('check')}${T('موافقة', 'Approve')}</button>
         <button class="btn btn-danger" data-act="appr-decide" data-v="rejected" data-id="${a.id}">${T('رفض', 'Reject')}</button>
         <button class="btn btn-ghost" data-act="appr-decide" data-v="info" data-id="${a.id}">${T('استفسار', 'Ask')}</button>
-      </div>` : `<div style="margin-top:12px;display:flex;justify-content:space-between;align-items:center"><span class="status-chip ${st[0]}">${st[1]}</span>${a.status === 'pending' && !isCEO() ? `<button class="link-btn" data-act="appr-edit" data-id="${a.id}">${T('تعديل', 'Edit')}</button>` : ''}${a.status === 'info' && !isCEO() ? `<button class="link-btn" data-act="appr-resubmit" data-id="${a.id}">${T('أعيدي الإرسال', 'Resubmit')}</button>` : ''}</div>`}
+      </div>` : `<div style="margin-top:12px;display:flex;justify-content:space-between;align-items:center"><span class="status-chip ${st[0]}">${st[1]}</span>${arch ? `<span class="arch-tag">${T('في الأرشيف', 'Archived')}</span><button class="link-btn" data-act="appr-restore" data-id="${a.id}">${T('استرجاع', 'Restore')}</button>` : ''}${!arch && (a.status === 'approved' || a.status === 'rejected') ? `<button class="link-btn" data-act="appr-archive" data-id="${a.id}">${T('أرشفة', 'Archive')}</button>` : ''}${arch ? '' : a.status === 'pending' && !isCEO() ? `<button class="link-btn" data-act="appr-edit" data-id="${a.id}">${T('تعديل', 'Edit')}</button>` : ''}${!arch && a.status === 'info' && !isCEO() ? `<button class="link-btn" data-act="appr-resubmit" data-id="${a.id}">${T('أعيدي الإرسال', 'Resubmit')}</button>` : ''}</div>`}
   </article>`;
 }
 const KIND = () => ({ meeting: ['users', T('اجتماع', 'Meeting')], call: ['phone', T('مكالمة', 'Call')], travel: ['plane', T('سفر', 'Travel')], deadline: ['flag', T('موعد نهائي', 'Deadline')], personal: ['heart', T('شخصي', 'Personal')] });
@@ -709,10 +744,10 @@ function eventHTML(e) {
   const now = Date.now(), s = new Date(e.starts_at).getTime(), en = e.ends_at ? new Date(e.ends_at).getTime() : s + 36e5;
   const state = en < now ? 'past' : s <= now ? 'now' : '';
   const k = KIND()[e.kind];
-  return `<div class="ev ${state}" data-act="ev-open" data-id="${e.id}">
+  return `<div class="ev ${state} ${e.archived_at ? 'cancelled' : ''}" data-act="ev-open" data-id="${e.id}">
     <div class="ev-time">${fmtTime(e.starts_at)}${e.ends_at ? `<small>${fmtTime(e.ends_at)}</small>` : ''}</div>
     <div class="ev-card" style="--c:${esc(coColor(e.company_id))}"><h5 dir="auto">${esc(e.title)}</h5>
-      <div class="meta"><span>${ic(k?.[0] || 'cal')}${k?.[1] || ''}</span>${e.company_id ? `<span class="co" style="--c:${esc(coColor(e.company_id))}"><span class="cdot"></span>${esc(coName(e.company_id))}</span>` : ''}${e.location ? `<span dir="auto">${ic('pin')}${esc(e.location)}</span>` : ''}${e.meeting_url ? `<a href="${esc(e.meeting_url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${ic('link')}${T('رابط الاجتماع', 'Meeting link')}</a>` : ''}</div>
+      <div class="meta">${e.archived_at ? `<span class="arch-tag">${T('ملغى', 'Cancelled')}</span>` : ''}<span>${ic(k?.[0] || 'cal')}${k?.[1] || ''}</span>${e.company_id ? `<span class="co" style="--c:${esc(coColor(e.company_id))}"><span class="cdot"></span>${esc(coName(e.company_id))}</span>` : ''}${e.location ? `<span dir="auto">${ic('pin')}${esc(e.location)}</span>` : ''}${e.meeting_url ? `<a href="${esc(e.meeting_url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${ic('link')}${T('رابط الاجتماع', 'Meeting link')}</a>` : ''}</div>
     </div></div>`;
 }
 const MOOD = () => ({ great: ['star', T('يوم ممتاز', 'Great day')], good: ['calm', T('يوم جيد', 'Good day')], busy: ['bolt', T('ضغط عمل', 'Busy day')], blocked: ['block', T('يوجد تعطّل', 'Blocked')] });
@@ -816,7 +851,7 @@ function viewTasks(r) {
       <div class="search">${ic('search')}<input id="taskSearch" type="search" dir="auto" placeholder="${T('ابحث في المهام', 'Search tasks')}" value="${esc(f.q)}" autocomplete="off"></div>
       <div style="display:flex;flex-wrap:wrap;gap:10px">
         <div class="seg">${ownerOpts.map(([v, l]) => `<button class="${f.owner === v ? 'on' : ''}" data-act="f-owner" data-v="${v}">${l}</button>`).join('')}</div>
-        <div class="seg">${[['open', T('مفتوحة', 'Open')], ['done', T('منجزة', 'Done')], ['all', T('الكل', 'All')]].map(([v, l]) => `<button class="${f.status === v ? 'on' : ''}" data-act="f-status" data-v="${v}">${l}</button>`).join('')}</div>
+        <div class="seg">${[['open', T('مفتوحة', 'Open')], ['done', T('منجزة', 'Done')], ['all', T('الكل', 'All')], ['archived', T('الأرشيف', 'Archive')]].map(([v, l]) => `<button class="${f.status === v ? 'on' : ''}" data-act="f-status" data-v="${v}">${l}</button>`).join('')}</div>
         <button class="btn btn-gold btn-sm" data-act="new-task">${ic('plus')}${T('مهمة جديدة', 'New task')}</button>
       </div>
       <div class="chips"><button class="chip ${f.company === 'all' ? 'on' : ''}" data-act="f-company" data-v="all">${T('كل الجهات', 'All companies')}</button>${comps.map((c) => `<button class="chip ${f.company === c.id ? 'on' : ''}" style="--c:${esc(c.color)}" data-act="f-company" data-v="${c.id}"><span class="cdot"></span>${esc(coLabel(c))}</button>`).join('')}</div>
@@ -825,7 +860,7 @@ function viewTasks(r) {
 }
 function filteredTasks() {
   const f = S.ui.filter, q = f.q.trim().toLowerCase();
-  return S.tasks.filter((t) => {
+  return (f.status === 'archived' ? S.arch.tasks : S.tasks).filter((t) => {
     if (f.status === 'open' && !isOpen(t)) return false;
     if (f.status === 'done' && isOpen(t)) return false;
     if (f.owner === 'mine' && t.owner !== mineRole()) return false;
@@ -841,10 +876,10 @@ function ringHTML(done, total, color) {
 }
 function taskGroupsHTML() {
   const list = filteredTasks();
-  if (!list.length) return emptyHTML(S.ui.filter.q ? T('لا نتائج لهذا البحث.', 'No results for this search.') : T('لا مهام في هذا العرض.', 'No tasks in this view.'), `<button class="btn btn-line btn-sm" data-act="new-task">${ic('plus')}${T('أضف مهمة', 'Add a task')}</button>`);
+  if (!list.length) return emptyHTML(S.ui.filter.q ? T('لا نتائج لهذا البحث.', 'No results for this search.') : S.ui.filter.status === 'archived' ? T('لا مهام في الأرشيف.', 'No archived tasks.') : T('لا مهام في هذا العرض.', 'No tasks in this view.'), `<button class="btn btn-line btn-sm" data-act="new-task">${ic('plus')}${T('أضف مهمة', 'Add a task')}</button>`);
   const since = Date.now() - 30 * 864e5;
   const groups = [...S.companies, { id: null, name: 'عام', short: 'عام', name_en: 'General', short_en: 'General', color: '#C9A24B' }]
-    .map((c) => ({ c, items: list.filter((t) => (t.company_id || null) === c.id).sort(S.ui.filter.status === 'done' ? (a, b) => (a.done_at < b.done_at ? 1 : -1) : sortTasks) }))
+    .map((c) => ({ c, items: list.filter((t) => (t.company_id || null) === c.id).sort(S.ui.filter.status === 'archived' ? (a, b) => (a.archived_at < b.archived_at ? 1 : -1) : S.ui.filter.status === 'done' ? (a, b) => (a.done_at < b.done_at ? 1 : -1) : sortTasks) }))
     .filter((g) => g.items.length);
   return `<div class="co-groups">${groups.map(({ c, items }) => {
     const all = S.tasks.filter((t) => (t.company_id || null) === c.id);
@@ -874,6 +909,7 @@ function viewCalendar() {
   const sel = S.ui.calSel;
   const selEv = (evBy[sel] || []).sort((a, b) => (a.starts_at < b.starts_at ? -1 : 1));
   const selTk = (tkBy[sel] || []).sort(sortTasks);
+  const selCx = S.arch.events.filter((e) => dKey(new Date(e.starts_at)) === sel).sort((a, b) => (a.starts_at < b.starts_at ? -1 : 1));
   const dows = isAr() ? ['أحد', 'اثنين', 'ثلاثاء', 'أربعاء', 'خميس', 'جمعة', 'سبت'] : ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   const weeks = days[35].slice(0, 7) === S.ui.calMonth ? 6 : 5;
   const prevIc = isAr() ? 'chevR' : 'chevL', nextIc = isAr() ? 'chevL' : 'chevR';
@@ -892,7 +928,8 @@ function viewCalendar() {
       <div class="stack">
         <div class="panel-head" style="margin:0"><h2 class="h-section">${esc(fmtDay(sel))}</h2><button class="btn btn-gold btn-sm" data-act="new-event" data-date="${sel}">${ic('plus')}${T('موعد', 'Event')}</button></div>
         <section><h3 class="dim" style="font-size:14px;font-weight:500;margin:0 0 8px">${T('المواعيد', 'Events')}</h3>
-          ${selEv.length ? `<div class="timeline">${selEv.map(eventHTML).join('')}</div>` : `<p class="dim" style="margin:0">${T('لا مواعيد في هذا اليوم.', 'No events on this day.')}</p>`}</section>
+          ${selEv.length ? `<div class="timeline">${selEv.map(eventHTML).join('')}</div>` : `<p class="dim" style="margin:0">${T('لا مواعيد في هذا اليوم.', 'No events on this day.')}</p>`}
+          ${selCx.length ? `<h3 class="dim" style="font-size:13px;font-weight:500;margin:14px 0 8px">${T('مواعيد ملغاة', 'Cancelled events')}</h3><div class="timeline">${selCx.map(eventHTML).join('')}</div>` : ''}</section>
         <section><h3 class="dim" style="font-size:14px;font-weight:500;margin:0 0 8px">${T('مهام مستحقة', 'Tasks due')}</h3>
           ${selTk.length ? `<div class="task-list">${selTk.map((t) => taskHTML(t)).join('')}</div>` : `<p class="dim" style="margin:0">${T('لا مهام مستحقة.', 'No tasks due.')}</p>`}</section>
       </div>
@@ -901,16 +938,16 @@ function viewCalendar() {
 
 function viewApprovals() {
   const tab = S.ui.apprTab;
-  const list = S.approvals.filter((a) => (tab === 'pending' ? a.status === 'pending' || a.status === 'info' : a.status === 'approved' || a.status === 'rejected'))
+  const list = (tab === 'archived' ? S.arch.approvals : S.approvals.filter((a) => (tab === 'pending' ? a.status === 'pending' || a.status === 'info' : a.status === 'approved' || a.status === 'rejected')))
     .sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
   const pend = S.approvals.filter((a) => a.status === 'pending' || a.status === 'info').length;
   return `<h1 class="page-title">${T('الموافقات', 'Approvals')}</h1>
     <p class="page-sub">${isCEO() ? T('كل طلب يصلك هنا، والقرار بضغطة واحدة.', 'Every request lands here; decide with one tap.') : T('ارفعي الطلب هنا، ويصلك قرار المدير فور اتخاذه.', "Submit requests here; the CEO's decision appears as soon as it's made.")}</p>
     <div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;margin-bottom:16px">
-      <div class="seg"><button class="${tab === 'pending' ? 'on' : ''}" data-act="appr-tab" data-v="pending">${T('بانتظار القرار', 'Pending')} ${pend ? `(${pend})` : ''}</button><button class="${tab === 'done' ? 'on' : ''}" data-act="appr-tab" data-v="done">${T('تم البت', 'Decided')}</button></div>
+      <div class="seg"><button class="${tab === 'pending' ? 'on' : ''}" data-act="appr-tab" data-v="pending">${T('بانتظار القرار', 'Pending')} ${pend ? `(${pend})` : ''}</button><button class="${tab === 'done' ? 'on' : ''}" data-act="appr-tab" data-v="done">${T('تم البت', 'Decided')}</button><button class="${tab === 'archived' ? 'on' : ''}" data-act="appr-tab" data-v="archived">${T('الأرشيف', 'Archive')}</button></div>
       <button class="btn btn-gold btn-sm" data-act="new-approval">${ic('plus')}${T('طلب موافقة', 'Approval request')}</button>
     </div>
-    <div class="co-groups" style="grid-template-columns:repeat(auto-fill,minmax(min(320px,100%),1fr))">${list.length ? list.map(approvalHTML).join('') : emptyHTML(tab === 'pending' ? T('لا طلبات بانتظار القرار.', 'No pending requests.') : T('لا طلبات منتهية بعد.', 'No decided requests yet.'))}</div>`;
+    <div class="co-groups" style="grid-template-columns:repeat(auto-fill,minmax(min(320px,100%),1fr))">${list.length ? list.map(approvalHTML).join('') : emptyHTML(tab === 'pending' ? T('لا طلبات بانتظار القرار.', 'No pending requests.') : tab === 'archived' ? T('لا طلبات في الأرشيف.', 'No archived requests.') : T('لا طلبات منتهية بعد.', 'No decided requests yet.'))}</div>`;
 }
 
 function viewReports() {
@@ -1031,7 +1068,30 @@ function askPanelHTML() {
     <div class="qchips">${chips.map((c) => `<button type="button" data-act="ask-chip" data-v="${esc(c)}">${esc(c)}</button>`).join('')}</div><p class="err" data-err></p>
     <button class="btn btn-gold btn-block" type="submit">${ic('send')}${T('أرسل السؤال', 'Send question')}</button></form>
     ${thread ? `<div class="thread">${thread}</div>` : ''}
+    ${S.ai_questions.length ? `<button class="link-btn log-open" data-act="eye-log">${ic('history')}${S.ui.eyesLog ? T('إخفاء سجل الطلبات', 'Hide the request log') : T(`سجل كل الطلبات (${S.ai_questions.length})`, `Full request log (${S.ai_questions.length})`)}</button>` : ''}
     ${boxes ? `<div class="boxes"><h3>${T('الصناديق التي يراقبها', 'Mailboxes it watches')}</h3>${boxes}</div>` : ''}</section>`;
+}
+// every request sent to Claude, who sent it and when; the database refuses deletes and edits
+function aiLogHTML() {
+  const who = S.ui.logWho || 'all';
+  const people = [...new Set(S.ai_questions.map((q) => q.asked_by))].map((id) => S.profiles.find((p) => p.id === id)).filter(Boolean);
+  const nameOf = (p) => (p ? (p.id === S.profile.id ? T('أنا', 'Me') : displayName(p) || p.email) : T('مستخدم سابق', 'Former user'));
+  const list = S.ai_questions.filter((q) => who === 'all' || q.asked_by === who).slice().sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
+  const stat = (q) => (q.status === 'answered' ? ['ok', T('تم الرد', 'Answered')] : q.status === 'failed' ? ['bad', T('تعذّر الرد', 'Failed')] : ['wait', T('بانتظار الرد', 'Waiting')]);
+  const chip = (v, label, n) => `<button class="chip ${who === v ? 'on' : ''}" data-act="log-who" data-v="${v}">${esc(label)} ${n}</button>`;
+  return `<section class="ai-log">
+    <div class="log-head"><h2>${ic('history')}${T('سجل طلبات كلود', 'Claude request log')}</h2>
+      <p class="note">${T('كل طلب أُرسل لكلود، ومن أرسله ومتى. السجل محفوظ دائماً، ولا يستطيع أي مستخدم حذفه أو تعديله.', 'Every request sent to Claude, who sent it and when. The log is kept for good; no user can delete or edit it.')}</p></div>
+    <div class="chips">${chip('all', T('الكل', 'All'), S.ai_questions.length)}${people.map((p) => chip(p.id, nameOf(p), S.ai_questions.filter((q) => q.asked_by === p.id).length)).join('')}</div>
+    <div class="log-list">${list.length ? list.map((q) => {
+      const p = S.profiles.find((x) => x.id === q.asked_by), s = stat(q);
+      return `<article class="log-item"><div class="log-meta">${faceHTML(p, 'u-av sm')}<b>${esc(nameOf(p))}</b><span class="dim">${esc(fmtStamp(q.created_at))}</span><span class="lst ${s[0]}">${s[1]}</span></div>
+        <p class="log-q" dir="auto">${esc(q.question)}</p>
+        ${q.status === 'answered' ? `<details><summary>${T('عرض رد كلود', "Show Claude's answer")}${q.answered_at ? ` <span class="dim">${esc(fmtStamp(q.answered_at))}</span>` : ''}</summary><div class="a-txt" dir="auto">${esc(q.answer || '')}</div>${(q.items || []).length ? `<ol>${q.items.map((it, i) => `<li><span dir="auto">${esc(it.title)}${it.detail ? ` (${esc(it.detail)})` : ''}</span>${itemLink(q, it, i) ? ` <a href="${esc(itemLink(q, it, i))}" target="_blank" rel="noopener">${T('فتح', 'Open')}</a>` : ''}</li>`).join('')}</ol>` : ''}</details>` : ''}
+      </article>`;
+    }).join('') : emptyHTML(T('لا طلبات في السجل بعد.', 'No requests in the log yet.'))}</div>
+    <button class="link-btn eye-toggle" data-act="eye-log">${T('العودة للرسائل', 'Back to emails')}</button>
+  </section>`;
 }
 function viewEyes() {
   const f = S.ui.eyesFilter || 'all';
@@ -1046,9 +1106,9 @@ function viewEyes() {
   const empty = S.ui.eyesDone ? T('لا توجد رسائل منقولة أو مُخفاة.', 'Nothing moved or hidden yet.') : st?.last_run_at ? T('لا توجد رسائل حرجة أو مهمة الآن.', 'No critical or important emails right now.') : T('لم يفحص كلود البريد بعد. أول فحص ', "Claude hasn't checked the email yet. First check ") + nextRunText() + '.';
   return `<div class="eyes-head"><span class="eyes-mark">${ic('eye')}</span><div><h1 class="eyes-title">AI Eyes</h1><p class="eyes-sub">${T('كلود يقرأ بريدك مرتين يومياً ويُبرز ما يستحق انتباهك', 'Claude reads your email twice a day and surfaces what needs your attention')}</p></div></div>
     <div class="sched"><div><span>${T('آخر فحص', 'Last check')}</span><b>${st?.last_run_at ? esc(whenText(st.last_run_at)) : T('لم يبدأ بعد', 'Not yet')}</b></div><div><span>${T('الفحص القادم', 'Next check')}</span><b>${esc(nextRunText())}</b></div></div>
-    <div class="chips eye-chips">${chip('all', T('الكل', 'All'), fresh.length)}${chip('critical', T('حرج', 'Critical'), fresh.filter((a) => a.level === 'critical').length, 'var(--pom)')}${chip('important', T('مهم', 'Important'), fresh.filter((a) => a.level === 'important').length)}${boxes.map((b) => chip(b.key, isAr() ? b.label : b.label_en || b.label)).join('')}</div>
-    <div class="eyes-grid"><div><div class="eye-list">${list.length ? list.map(alertCardHTML).join('') : emptyHTML(empty)}</div>
-      ${done.length || S.ui.eyesDone ? `<button class="link-btn eye-toggle" data-act="eye-done">${S.ui.eyesDone ? T('العودة للرسائل الجديدة', 'Back to new emails') : T(`المنقولة والمُخفاة (${done.length})`, `Moved and hidden (${done.length})`)}</button>` : ''}</div>
+    ${S.ui.eyesLog ? '' : `<div class="chips eye-chips">${chip('all', T('الكل', 'All'), fresh.length)}${chip('critical', T('حرج', 'Critical'), fresh.filter((a) => a.level === 'critical').length, 'var(--pom)')}${chip('important', T('مهم', 'Important'), fresh.filter((a) => a.level === 'important').length)}${boxes.map((b) => chip(b.key, isAr() ? b.label : b.label_en || b.label)).join('')}</div>`}
+    <div class="eyes-grid">${S.ui.eyesLog ? `<div>${aiLogHTML()}</div>` : `<div><div class="eye-list">${list.length ? list.map(alertCardHTML).join('') : emptyHTML(empty)}</div>
+      ${done.length || S.ui.eyesDone ? `<button class="link-btn eye-toggle" data-act="eye-done">${S.ui.eyesDone ? T('العودة للرسائل الجديدة', 'Back to new emails') : T(`المنقولة والمُخفاة (${done.length})`, `Moved and hidden (${done.length})`)}</button>` : ''}</div>`}
       ${askPanelHTML()}</div>`;
 }
 
@@ -1157,14 +1217,62 @@ function taskSheet(t = null, preset = {}) {
       <div class="row2"><input class="input" type="date" name="due_date" value="${esc(v.due_date || '')}" aria-label="${T('التاريخ', 'Date')}"><input class="input" type="time" name="due_time" value="${esc((v.due_time || '').slice(0, 5))}" aria-label="${T('الوقت', 'Time')}"></div></div>
     ${t ? `<div class="field"><span class="lbl">${T('الحالة', 'Status')}</span>${pickHTML('status', [['todo', T('جديدة', 'To do')], ['doing', T('قيد التنفيذ', 'In progress')], ['waiting', T('بانتظار طرف آخر', 'Waiting')], ['done', T('منجزة', 'Done')]], v.status)}</div>` : ''}
     <div class="field"><label for="td">${T('تفاصيل', 'Details')}</label><textarea class="textarea" id="td" name="details" dir="auto" placeholder="${T('اختياري', 'Optional')}">${esc(v.details || '')}</textarea></div>
+    <div class="field"><span class="lbl">${T('المرفقات', 'Attachments')}</span>
+      <div class="files" data-files>${t ? S.task_files.filter((f) => f.task_id === t.id).map((f) => fileChip(f)).join('') : ''}</div>
+      <div class="file-row"><label class="btn btn-line btn-sm" for="tfile">${ic('clip')}${T('إرفاق ملف', 'Attach a file')}</label><span class="dim">${T('PDF أو صورة أو Excel أو Word، حتى 25 ميجابايت', 'PDF, image, Excel or Word, up to 25 MB')}</span></div>
+      <input type="file" id="tfile" multiple accept="${FILE_ACCEPT}" hidden></div>
     <p class="err" data-err></p>
-    <div class="form-actions"><button class="btn btn-gold" type="submit">${t ? T('حفظ التعديلات', 'Save changes') : T('إضافة المهمة', 'Add task')}</button>${t ? `<button class="btn btn-danger" type="button" data-act="task-delete" data-id="${t.id}" aria-label="${T('حذف', 'Delete')}">${ic('trash')}</button>` : ''}</div>
+    <div class="form-actions"><button class="btn btn-gold" type="submit">${t ? T('حفظ التعديلات', 'Save changes') : T('إضافة المهمة', 'Add task')}</button>${t ? (t.archived_at ? `<button class="btn btn-ghost" type="button" data-act="task-restore" data-id="${t.id}">${ic('restore')}${T('استرجاع', 'Restore')}</button>` : `<button class="btn btn-ghost" type="button" data-act="task-archive" data-id="${t.id}">${ic('archive')}${T('أرشفة', 'Archive')}</button>`) : ''}</div>
     ${t && t.postpone_count ? `<p class="dim" style="margin:0;font-size:13px">${T('أُجّلت ', 'Postponed ')}${N(t.postpone_count, ['', 'مرة واحدة', 'مرتين', 'مرات', 'مرة'], ['', 'once', 'times'])}.</p>` : ''}
   </form>`, (el) => {
     const form = el.querySelector('form');
     form.querySelector('[data-pick="_q"]').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) form.due_date.value = b.dataset.v; });
     form.dataset.id = t?.id || '';
+    const box = form.querySelector('[data-files]'), input = form.querySelector('#tfile');
+    form._queue = [];
+    form._drawQueue = () => { box.querySelectorAll('.fchip.q').forEach((x) => x.remove()); box.insertAdjacentHTML('beforeend', form._queue.map((f, i) => fileChip({ name: f.name, size: f.size }, i)).join('')); };
+    input.addEventListener('change', () => {
+      const ok = [...input.files].filter(fileOk); input.value = '';
+      if (!ok.length) return;
+      if (form.dataset.id) uploadFiles(form.dataset.id, ok, box); else { form._queue.push(...ok); form._drawQueue(); }
+    });
+    signLinks(box);
   });
+}
+// one attachment: a link once signed; a queued file (not uploaded yet) can be taken off the list
+function fileChip(f, qi = -1) {
+  const ext = fileExt(f.name).toUpperCase(), q = qi >= 0;
+  return `<${q ? 'span' : 'a'} class="fchip ${q ? 'q' : ''}" ${q ? '' : `data-path="${esc(f.path)}" target="_blank" rel="noopener"`}>${ic('file')}<b class="fext">${esc(ext || '?')}</b><span class="fname" dir="auto">${esc(f.name)}</span><small dir="ltr">${fmtSize(f.size)}</small>${q ? `<button type="button" class="fx" data-act="file-unqueue" data-i="${qi}" aria-label="${T('إزالة من القائمة', 'Remove from list')}">×</button>` : ''}</${q ? 'span' : 'a'}>`;
+}
+function fileOk(file) {
+  if (!fileMime(file)) { toast(T(`نوع الملف ${file.name} غير مدعوم. المسموح: PDF والصور وExcel وWord.`, `${file.name} isn't a supported type. Use PDF, images, Excel or Word.`), { icon: 'alert' }); return false; }
+  if (file.size > FILE_MAX) { toast(T(`الملف ${file.name} أكبر من 25 ميجابايت.`, `${file.name} is larger than 25 MB.`), { icon: 'alert' }); return false; }
+  return true;
+}
+async function signLinks(box) {
+  const as = [...box.querySelectorAll('a.fchip[data-path]:not([href])')];
+  if (!as.length) return;
+  try { const urls = await api.fileUrls(as.map((a) => a.dataset.path)); as.forEach((a, i) => { if (urls[i]) a.href = urls[i]; }); } catch (e) { console.error(e); }
+}
+async function uploadFiles(taskId, files, box) {
+  let n = 0;
+  for (const file of files) {
+    let ph = null;
+    if (box) { ph = document.createElement('span'); ph.className = 'fchip busy'; ph.innerHTML = `${ic('clip')}<span class="fname" dir="auto">${esc(file.name)}</span><small>${T('جارٍ الرفع…', 'Uploading…')}</small>`; box.appendChild(ph); }
+    try { const r = await api.upload(taskId, file); upsert(S.task_files, r); n++; if (ph) ph.outerHTML = fileChip(r); }
+    catch (e) { console.error(e); ph?.remove(); toast(T(`تعذّر رفع ${file.name}. أعد المحاولة.`, `Couldn't upload ${file.name}. Try again.`), { icon: 'alert' }); }
+  }
+  if (box) { signLinks(box); if (n) toast(T(n === 1 ? 'أُرفق الملف بالمهمة.' : `أُرفقت ${n} ملفات بالمهمة.`, n === 1 ? 'File attached to the task.' : `${n} files attached to the task.`), { icon: 'clip' }); }
+  return n;
+}
+// archive or restore a task, event or approval request (nothing is deleted)
+async function setArchived(t, id, on) {
+  if (!findAny(t, id)) return;
+  try {
+    place(t, await api.update(t, id, { archived_at: on ? nowISO() : null })); closeSheet(); render();
+    const msg = { tasks: [T('نُقلت المهمة إلى الأرشيف.', 'Task moved to the archive.'), T('أُعيدت المهمة من الأرشيف.', 'Task restored.')], events: [T('أُلغي الموعد، ويبقى ظاهراً كملغى في يومه.', 'Event cancelled; it stays on its day, marked cancelled.'), T('أُعيد الموعد.', 'Event restored.')], approvals: [T('نُقل الطلب إلى الأرشيف.', 'Request moved to the archive.'), T('أُعيد الطلب من الأرشيف.', 'Request restored.')] }[t][on ? 0 : 1];
+    toast(msg, { icon: on ? 'archive' : 'restore', undo: async () => { try { place(t, await api.update(t, id, { archived_at: on ? null : nowISO() })); render(); } catch (e) { /* ignore */ } } });
+  } catch (e) { console.error(e); toast(T('تعذّر الحفظ. أعد المحاولة.', "Couldn't save. Try again."), { icon: 'alert' }); }
 }
 function eventSheet(e = null, date, preset = {}) {
   const Tk = date || S.ui.calSel || todayKey();
@@ -1179,7 +1287,7 @@ function eventSheet(e = null, date, preset = {}) {
       <div class="field"><label for="eu">${T('رابط الاجتماع', 'Meeting link')}</label><input class="input" id="eu" name="meeting_url" type="url" style="direction:ltr" value="${esc(v.meeting_url || '')}" placeholder="https://"></div></div>
     <div class="field"><label for="en">${T('ملاحظات', 'Notes')}</label><textarea class="textarea" id="en" name="notes" dir="auto">${esc(v.notes || '')}</textarea></div>
     <p class="err" data-err></p>
-    <div class="form-actions"><button class="btn btn-gold" type="submit">${e ? T('حفظ', 'Save') : T('إضافة الموعد', 'Add event')}</button>${e ? `<button class="btn btn-danger" type="button" data-act="ev-delete" data-id="${e.id}" aria-label="${T('حذف', 'Delete')}">${ic('trash')}</button>` : ''}</div>
+    <div class="form-actions"><button class="btn btn-gold" type="submit">${e ? T('حفظ', 'Save') : T('إضافة الموعد', 'Add event')}</button>${e ? (e.archived_at ? `<button class="btn btn-ghost" type="button" data-act="ev-restore" data-id="${e.id}">${ic('restore')}${T('إعادة الموعد', 'Restore')}</button>` : `<button class="btn btn-ghost" type="button" data-act="ev-archive" data-id="${e.id}">${ic('archive')}${T('إلغاء الموعد', 'Cancel event')}</button>`) : ''}</div>
   </form>`, (el) => { el.querySelector('form').dataset.id = e?.id || ''; });
 }
 function approvalSheet(a = null, preset = {}) {
@@ -1192,7 +1300,7 @@ function approvalSheet(a = null, preset = {}) {
     <div class="field"><span class="lbl">${T('الأهمية', 'Urgency')}</span>${pickHTML('urgency', [['normal', T('عادي', 'Normal')], ['urgent', T('عاجل', 'Urgent')]], v.urgency)}</div>
     <div class="field"><label for="ad">${T('التفاصيل', 'Details')}</label><textarea class="textarea" id="ad" name="details" dir="auto" placeholder="${T('ما الذي يحتاج المدير معرفته ليقرر؟', 'What does the CEO need to know to decide?')}">${esc(v.details || '')}</textarea></div>
     <p class="err" data-err></p>
-    <div class="form-actions"><button class="btn btn-gold" type="submit">${a ? T('حفظ', 'Save') : T('إرسال للمدير', 'Send to CEO')}</button>${a ? `<button class="btn btn-danger" type="button" data-act="appr-delete" data-id="${a.id}" aria-label="${T('حذف', 'Delete')}">${ic('trash')}</button>` : ''}</div>
+    <div class="form-actions"><button class="btn btn-gold" type="submit">${a ? T('حفظ', 'Save') : T('إرسال للمدير', 'Send to CEO')}</button>${a ? `<button class="btn btn-ghost" type="button" data-act="appr-archive" data-id="${a.id}">${ic('archive')}${T('أرشفة', 'Archive')}</button>` : ''}</div>
   </form>`, (el) => { el.querySelector('form').dataset.id = a?.id || ''; });
 }
 function reportSheet(r = null) {
@@ -1331,7 +1439,11 @@ async function submitForm(form) {
       if (id) {
         if (v.status) { row.status = v.status; const old = S.tasks.find((t) => t.id === id); if (v.status === 'done' && old.status !== 'done') row.done_at = nowISO(); if (v.status !== 'done') row.done_at = null; if (v.status === 'doing' && !old.started_at) row.started_at = nowISO(); }
         upsert(S.tasks, await api.update('tasks', id, row)); api.log(id, 'edit').catch(() => {}); toast(T('حُفظت التعديلات.', 'Changes saved.'), { icon: 'check' });
-      } else { const r = await api.insert('tasks', row); newId = r.id; upsert(S.tasks, r); api.log(r.id, 'create').catch(() => {}); toast(T('أُضيفت المهمة.', 'Task added.'), { icon: 'check' }); }
+      } else {
+        const r = await api.insert('tasks', row); newId = r.id; upsert(S.tasks, r); api.log(r.id, 'create').catch(() => {});
+        const nf = form._queue?.length ? await uploadFiles(r.id, form._queue, null) : 0;
+        toast(nf ? T(nf === 1 ? 'أُضيفت المهمة مع ملف مرفق.' : `أُضيفت المهمة مع ${nf} ملفات مرفقة.`, nf === 1 ? 'Task added with 1 attachment.' : `Task added with ${nf} attachments.`) : T('أُضيفت المهمة.', 'Task added.'), { icon: 'check' });
+      }
     } else if (kind === 'event') {
       const starts_at = `${v.date}T${v.start}:00+03:00`;
       const ends_at = v.end ? `${v.date}T${v.end}:00+03:00` : null;
@@ -1392,11 +1504,6 @@ async function submitForm(form) {
   } finally { if (btn) btn.disabled = false; }
 }
 
-async function removeItem(table, id, label) {
-  if (!confirmInline(label)) return;
-  try { await api.remove(table, id); S[table] = S[table].filter((x) => x.id !== id); closeSheet(); render(); toast(T('حُذف.', 'Deleted.'), { icon: 'trash' }); }
-  catch (e) { toast(T('تعذّر الحذف. أعد المحاولة.', "Couldn't delete. Try again."), { icon: 'alert' }); }
-}
 const pendingDelete = new Map();
 function confirmInline(label) {
   const t = pendingDelete.get(label);
@@ -1475,17 +1582,21 @@ const H = {
   'new-approval': () => approvalSheet(),
   'new-report': () => { const r = reportToday(); reportSheet(r || null); },
   'report-edit': (el) => reportSheet(S.reports.find((r) => r.id === el.dataset.id)),
-  'task-open': (el) => taskSheet(S.tasks.find((t) => t.id === el.dataset.id)),
+  'task-open': (el) => taskSheet(findAny('tasks', el.dataset.id)),
   'task-done': (el) => taskAction(el.dataset.id, 'done'),
   'task-reopen': (el) => taskAction(el.dataset.id, 'reopen'),
   'task-start': (el) => taskAction(el.dataset.id, 'start'),
   'task-tomorrow': (el) => taskAction(el.dataset.id, 'tomorrow'),
-  'task-delete': (el) => removeItem('tasks', el.dataset.id, T('المهمة', 'task')),
-  'ev-open': (el) => eventSheet(S.events.find((e) => e.id === el.dataset.id)),
-  'ev-delete': (el) => removeItem('events', el.dataset.id, T('الموعد', 'event')),
+  'task-archive': (el) => setArchived('tasks', el.dataset.id, true),
+  'task-restore': (el) => setArchived('tasks', el.dataset.id, false),
+  'file-unqueue': (el) => { const f = el.closest('form'); f._queue.splice(Number(el.dataset.i), 1); f._drawQueue(); },
+  'ev-open': (el) => eventSheet(findAny('events', el.dataset.id)),
+  'ev-archive': (el) => setArchived('events', el.dataset.id, true),
+  'ev-restore': (el) => setArchived('events', el.dataset.id, false),
   'appr-decide': (el) => decide(el.dataset.id, el.dataset.v),
   'appr-edit': (el) => approvalSheet(S.approvals.find((a) => a.id === el.dataset.id)),
-  'appr-delete': (el) => removeItem('approvals', el.dataset.id, T('الطلب', 'request')),
+  'appr-archive': (el) => setArchived('approvals', el.dataset.id, true),
+  'appr-restore': (el) => setArchived('approvals', el.dataset.id, false),
   'appr-resubmit': (el) => approvalSheet(S.approvals.find((a) => a.id === el.dataset.id)),
   'appr-tab': (el) => { S.ui.apprTab = el.dataset.v; render(); },
   'today-scope': (el) => { S.ui.todayScope = el.dataset.v; render(); },
@@ -1526,7 +1637,9 @@ const H = {
   },
   'eye-restore': async (el) => { try { upsert(S.email_alerts, await api.update('email_alerts', el.dataset.id, { status: 'new' })); render(); } catch (e) { toast(T('تعذّر التنفيذ. أعد المحاولة.', "Couldn't do that. Try again."), { icon: 'alert' }); } },
   'eye-filter': (el) => { S.ui.eyesFilter = el.dataset.v; render(); },
-  'eye-done': () => { S.ui.eyesDone = !S.ui.eyesDone; render(); },
+  'eye-done': () => { S.ui.eyesDone = !S.ui.eyesDone; S.ui.eyesLog = false; render(); },
+  'eye-log': () => { S.ui.eyesLog = !S.ui.eyesLog; render(); window.scrollTo(0, 0); },
+  'log-who': (el) => { S.ui.logWho = el.dataset.v; render(); },
   'eye-item': (el) => { const q = S.ai_questions.find((x) => x.id === el.dataset.q); const it = q?.items?.[Number(el.dataset.i)]; if (it) taskSheet(null, { title: it.title, details: it.detail || '', due: '', owner: isCEO() ? 'ceo' : 'ea' }); },
   'ask-chip': (el) => { const ta = $('#askq'); if (ta) { ta.value = el.dataset.v; ta.focus(); } },
   'members-refresh': async () => { await refreshMembers(); toast(T('حُدّثت القائمة.', 'List updated.'), { icon: 'check' }); },

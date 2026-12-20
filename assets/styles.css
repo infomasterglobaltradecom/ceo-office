@@ -602,3 +602,49 @@ html[dir=rtl] [dir=auto]{text-align:right}
 .bell-rings i{position:absolute;left:50%;top:50%;width:3cm;height:3cm;margin:-1.5cm 0 0 -1.5cm;border-radius:50%;
   border:2.5px solid var(--pom);opacity:0;transform:scale(.2);will-change:transform,opacity}
 @keyframes bellRing{0%{transform:scale(.2);opacity:.85}80%{opacity:.08}100%{transform:scale(1);opacity:0}}
+
+/* attachments on tasks */
+.files{display:flex;flex-wrap:wrap;gap:8px;margin:2px 0 8px}
+.files:empty{display:none}
+.fchip{display:inline-flex;align-items:center;gap:7px;max-width:100%;padding:7px 10px;border-radius:10px;background:var(--basalt-3);border:1px solid var(--line);color:var(--ivory);font-size:13px;text-decoration:none}
+a.fchip[href]{cursor:pointer}
+a.fchip[href]:hover{border-color:var(--gold)}
+.fchip svg{width:16px;height:16px;flex:none;color:var(--gold)}
+.fchip .fext{font-size:10.5px;font-weight:700;letter-spacing:.02em;color:var(--gold-hi);background:rgba(201,162,75,.14);border-radius:5px;padding:1px 5px}
+.fchip .fname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:200px}
+.fchip small{color:var(--sand);font-size:11.5px;white-space:nowrap}
+.fchip.busy{opacity:.65}
+.fchip.q{border-style:dashed}
+.fchip .fx{border:0;background:none;color:var(--sand);font-size:17px;line-height:1;cursor:pointer;padding:0 2px}
+.file-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.file-row label{cursor:pointer}
+.file-row .dim{font-size:12.5px}
+.att{display:inline-flex;align-items:center;gap:3px}
+/* archive instead of delete */
+.task.is-archived{opacity:.7}
+.check.arch{border-style:dashed;color:var(--sand-dim)}
+.check.arch svg{width:15px;height:15px}
+.arch-tag{font-size:11.5px;font-weight:600;color:var(--sand);border:1px solid var(--line);border-radius:999px;padding:1px 8px}
+.ev.cancelled{opacity:.6}
+.ev.cancelled h5{text-decoration:line-through}
+/* Claude request log */
+.ai-log{background:var(--basalt-2);border:1px solid var(--line);border-radius:20px;padding:18px}
+.log-head h2{display:flex;align-items:center;gap:8px;margin:0 0 4px;font-size:19px}
+.log-head h2 svg{width:20px;height:20px;color:var(--gold)}
+.log-head .note{margin:0 0 12px;color:var(--sand);font-size:13.5px}
+.log-list{display:grid;gap:10px;margin-top:12px}
+.log-item{border:1px solid var(--line);border-radius:14px;padding:12px 14px;background:var(--basalt)}
+.log-meta{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:13px}
+.u-av.sm{width:26px;height:26px;font-size:12px}
+.lst{margin-inline-start:auto;font-size:11.5px;font-weight:600;border-radius:999px;padding:2px 9px}
+.lst.ok{color:var(--palm);background:rgba(147,181,133,.14)}
+.lst.wait{color:var(--gold-hi);background:rgba(201,162,75,.14)}
+.lst.bad{color:var(--pom);background:rgba(217,86,106,.14)}
+.log-q{margin:8px 0 0;font-size:14.5px;line-height:1.7;white-space:pre-wrap}
+.log-item details{margin-top:8px;font-size:13.5px;line-height:1.7}
+.log-item summary{cursor:pointer;color:var(--gold-hi);font-size:13px}
+.log-item .a-txt{white-space:pre-wrap;margin-top:6px}
+.log-item ol{margin:6px 0 0;padding-inline-start:20px}
+.log-item li a{color:var(--gold-hi);font-size:12.5px;margin-inline-start:6px}
+.log-open{display:inline-flex;align-items:center;gap:6px;margin-top:10px}
+.log-open svg{width:16px;height:16px}
