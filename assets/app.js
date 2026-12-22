@@ -1049,7 +1049,7 @@ function memberActivityHTML(x) {
   return `<dl class="u-meta">
       <div><dt>${T('آخر ظهور', 'Last seen')}</dt><dd>${lastSeen}</dd></div>
       <div><dt>${T('مدة آخر زيارة', 'Last visit')}</dt><dd>${a?.last ? `${esc(durText(visitMs(a.last)))}<small><bdi>${esc(clockOf(a.last.started_at))}</bdi> – <bdi>${esc(clockOf(a.last.last_ping_at))}</bdi> · ${dev(a.last.device)}</small>` : none}</dd></div>
-      <div><dt>${T('الوقت اليوم', 'Time today')}</dt><dd>${a?.today ? esc(durText(a.today)) : a ? T('لم يدخل اليوم', 'Not today') : none}</dd></div>
+      <div><dt>${T('الوقت اليوم', 'Time today')}</dt><dd>${a?.today ? esc(durText(a.today)) : a && !(seen && dKey(new Date(seen)) === todayKey()) ? T('لم يدخل اليوم', 'Not today') : none}</dd></div>
       <div><dt>${T('آخر 7 أيام', 'Last 7 days')}</dt><dd>${a?.week ? `${esc(durText(a.week))}<small>${T('في ' + plural(a.weekDays, ['', 'يوم واحد', 'يومين', 'أيام', 'يوماً']), `on ${a.weekDays} day(s)`)}</small>` : none}</dd></div>
       <div><dt>${T('أنشأ الحساب', 'Joined')}</dt><dd>${esc(fmtStamp(x.joined_at))}</dd></div>
     </dl>
