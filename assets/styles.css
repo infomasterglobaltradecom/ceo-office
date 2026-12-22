@@ -663,3 +663,15 @@ a.fchip[href]:hover{border-color:var(--gold)}
 .file-dl:empty{display:none}
 .file-dl .btn svg{width:16px;height:16px}
 .file-dl .btn[disabled]{opacity:.55;cursor:default}
+
+/* last seen and time on the site */
+.u-meta dd small{display:block;color:var(--sand);font-size:11.5px;margin-top:2px}
+.online{display:inline-flex;align-items:center;gap:6px;color:var(--palm);font-weight:600}
+.online i{width:8px;height:8px;border-radius:50%;background:var(--palm);box-shadow:0 0 0 3px rgba(147,181,133,.2)}
+.u-visits{margin-top:10px;font-size:13px}
+.u-visits summary{cursor:pointer;color:var(--gold-hi);font-size:13px}
+.u-visits ol{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:6px;max-height:260px;overflow:auto}
+.u-visits li{display:grid;grid-template-columns:auto 1fr auto auto;gap:10px;align-items:center;padding:7px 10px;border-radius:8px;background:var(--basalt);font-size:12.5px}
+.u-visits .vt{white-space:nowrap}
+.u-visits li b{font-weight:600}
+.u-visits li small{color:var(--sand)}

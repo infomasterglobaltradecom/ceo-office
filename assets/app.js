@@ -349,7 +349,7 @@ function demoApi() {
   const demoEyes = demoEyesSeed(db);
   db.email_alerts = demoEyes.alerts; db.ai_questions = demoEyes.questions; db.task_files = []; const blobs = {};
   const demoMembers = () => ({
-    members: db.profiles.filter((p) => !p.removed_at).map((p) => ({ id: p.id, email: p.email, role: p.role, name: p.full_name, name_en: p.name_en, joined_at: new Date(Date.now() - 2 * 864e5).toISOString(), last_sign_in_at: p.role === 'ceo' ? nowISO() : new Date(Date.now() - 5 * 36e5).toISOString() })),
+    members: db.profiles.filter((p) => !p.removed_at).map((p) => ({ id: p.id, email: p.email, role: p.role, name: p.full_name, name_en: p.name_en, joined_at: new Date(Date.now() - 2 * 864e5).toISOString(), last_sign_in_at: new Date(Date.now() - 3 * 864e5).toISOString(), last_seen_at: p.role === 'ceo' ? nowISO() : new Date(Date.now() - 43 * 6e4).toISOString() })),
     invites: demoInv.map((x) => ({ ...x })),
   });
   return {
@@ -385,10 +385,10 @@ function demoEyesSeed(db) {
         answer: 'وجدت 3 رسائل من عملاء بلا رد:', items: [{ title: 'شركة الأفق: طلب عرض سعر', detail: '6 ديسمبر' }, { title: 'مكتب الرواد: سؤال عن شروط الدفع', detail: '28 نوفمبر' }, { title: 'مؤسسة البيان: طلب موعد اجتماع', detail: '12 نوفمبر' }] },
     ],
     state: { id: 1, last_run_at: t.toISOString(), next_run_at: null, schedule: '07:25,16:25', last_status: 'ok', mailboxes: [
-      { key: 'gmail', label: 'جيميل الشخصي', label_en: 'Personal Gmail', email: 'bakar97@gmail.com', status: 'connected' },
-      { key: 'company', label: 'بريد الشركة', label_en: 'Company email', email: 'info@masterglobaltrade.com', status: 'connected' },
-      { key: 'sevenm', label: 'بريد جبال سبعة', label_en: 'Seven Mountains', email: 'partners@sevenmountainstourism.com', status: 'connected' },
-      { key: 'hotmail', label: 'هوتميل', label_en: 'Hotmail', email: 'bakar97@hotmail.com', status: 'connected' }] },
+      { key: 'gmail', label: 'جيميل الشخصي', label_en: 'Personal Gmail', email: 'personal@example.com', status: 'connected' },
+      { key: 'company', label: 'بريد الشركة', label_en: 'Company email', email: 'company@example.com', status: 'connected' },
+      { key: 'sevenm', label: 'بريد جبال سبعة', label_en: 'Seven Mountains', email: 'hotel@example.com', status: 'connected' },
+      { key: 'hotmail', label: 'هوتميل', label_en: 'Hotmail', email: 'other@example.com', status: 'connected' }] },
   };
 }
 function demoSeed() {
@@ -487,11 +487,52 @@ function subscribe() {
   });
   channel.subscribe();
 }
+function demoVisits() {
+  const now = Date.now(), m = 60000, ea = (S.profiles.find((p) => p.role === 'ea') || {}).id, ceo = S.profile?.id;
+  const v = (u, startAgoMin, lenMin, device) => ({ user_id: u, started_at: new Date(now - startAgoMin * m).toISOString(), last_ping_at: new Date(now - (startAgoMin - lenMin) * m).toISOString(), device });
+  return [v(ceo, 30, 30, 'desktop'), v(ea, 95, 52, 'desktop'), v(ea, 1500, 75, 'mobile'), v(ea, 1700, 20, 'desktop')];
+}
+// time on the site, from the visits the heartbeat records (one ping a minute while the page is in front)
+const visitMs = (v) => new Date(v.last_ping_at) - new Date(v.started_at) + 60000;
+function durText(ms) {
+  const mins = Math.max(1, Math.round(ms / 60000)), h = Math.floor(mins / 60), mm = mins % 60;
+  const H = (n) => plural(n, ['', T('ساعة', '1 hour'), T('ساعتان', '2 hours'), T('ساعات', 'hours'), T('ساعة', 'hours')]);
+  const M = (n) => plural(n, ['', T('دقيقة', '1 min'), T('دقيقتان', '2 min'), T('دقائق', 'min'), T('دقيقة', 'min')]);
+  return h ? (mm ? `${H(h)} ${T('و', 'and')} ${M(mm)}` : H(h)) : M(mins);
+}
+function activityOf(id) {
+  if (!S.visits) return null;
+  const mine = S.visits.filter((v) => v.user_id === id);
+  const week0 = Date.now() - 7 * 864e5;
+  const sum = (list) => list.reduce((a, v) => a + visitMs(v), 0);
+  const last = mine[0] || null;
+  return {
+    visits: mine, last,
+    lastPing: last ? last.last_ping_at : null,
+    online: !!last && Date.now() - new Date(last.last_ping_at) < 150000,
+    today: sum(mine.filter((v) => dKey(new Date(v.last_ping_at)) === todayKey())),
+    week: sum(mine.filter((v) => new Date(v.last_ping_at) >= week0)),
+    weekDays: new Set(mine.filter((v) => new Date(v.last_ping_at) >= week0).map((v) => dKey(new Date(v.started_at)))).size,
+  };
+}
+const clockOf = (iso) => fmtTime(iso);
+// heartbeat: tells the office "I'm here" once a minute while the page is open and in front
+const HB_DEVICE = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) ? 'mobile' : 'desktop';
+function heartbeat() {
+  if (DEMO || !sb || !S.profile || document.visibilityState !== 'visible') return;
+  sb.rpc('heartbeat', { p_device: HB_DEVICE }).then(() => {}, () => {});
+  if (isCEO() && route().id === 'settings' && !sheetEl) refreshMembers();
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') heartbeat(); });
 async function refreshMembers() {
   if (!isCEO()) return;
   try {
     S.members = await api.rpc('list_members');
-    if (!DEMO && sb) { const r = await sb.from('profiles').select('*'); if (!r.error) S.profiles = r.data; }
+    if (!DEMO && sb) {
+      const [r, v] = await Promise.all([sb.from('profiles').select('*'), sb.from('user_visits').select('user_id,started_at,last_ping_at,device').gte('last_ping_at', new Date(Date.now() - 30 * 864e5).toISOString()).order('started_at', { ascending: false }).limit(3000)]);
+      if (!r.error) S.profiles = r.data;
+      S.visits = v.error ? null : v.data;
+    } else S.visits = demoVisits();
   } catch (e) { console.error(e); }
   if (!sheetEl) softRender();
 }
@@ -994,9 +1035,25 @@ function userRowHTML(x) {
   return `<div class="user-row">
     <div class="u-head">${faceHTML(S.profiles.find((p) => p.id === x.id), 'u-av' + (ceo ? ' ceo' : ''), (name || '?').replace(/^د\.\s*/, '').trim().charAt(0))}<div class="u-id"><b dir="auto">${esc(name)}</b><span class="ltr-field">${esc(x.email)}</span></div></div>
     <div class="u-status"><span class="status-chip st-approved">${ceo ? (isMe ? T('أنت — المدير التنفيذي', 'You — CEO') : T('المدير التنفيذي', 'CEO')) : T('قُبلت الدعوة — الحساب مفعّل', 'Invite accepted — account active')}</span></div>
-    <dl class="u-meta"><div><dt>${T('أنشأ الحساب', 'Joined')}</dt><dd>${esc(fmtStamp(x.joined_at))}</dd></div><div><dt>${T('آخر دخول', 'Last sign-in')}</dt><dd>${x.last_sign_in_at ? esc(relTime(x.last_sign_in_at)) : T('لم يدخل بعد', 'Not yet')}</dd></div></dl>
+    ${memberActivityHTML(x)}
     ${ceo ? '' : `<div class="u-actions"><button class="btn btn-ghost btn-sm u-del" data-act="member-remove" data-email="${esc(x.email)}" data-label="${esc(name)}">${ic('trash')}${T('حذف المستخدم', 'Delete user')}</button></div>`}
   </div>`;
+}
+function memberActivityHTML(x) {
+  const a = activityOf(x.id);
+  const seen = [a?.lastPing, x.last_seen_at, x.last_sign_in_at].filter(Boolean).sort().pop();
+  const lastSeen = a?.online ? `<span class="online"><i></i>${T('متصل الآن', 'Online now')}</span>`
+    : seen ? `${esc(relTime(seen))}<small>${esc(fmtStamp(seen))}</small>` : T('لم يدخل بعد', 'Not yet');
+  const none = `<span class="dim">${T('لا بيانات بعد', 'No data yet')}</span>`;
+  const dev = (d) => (d === 'mobile' ? T('جوال', 'Phone') : T('كمبيوتر', 'Computer'));
+  return `<dl class="u-meta">
+      <div><dt>${T('آخر ظهور', 'Last seen')}</dt><dd>${lastSeen}</dd></div>
+      <div><dt>${T('مدة آخر زيارة', 'Last visit')}</dt><dd>${a?.last ? `${esc(durText(visitMs(a.last)))}<small><bdi>${esc(clockOf(a.last.started_at))}</bdi> – <bdi>${esc(clockOf(a.last.last_ping_at))}</bdi> · ${dev(a.last.device)}</small>` : none}</dd></div>
+      <div><dt>${T('الوقت اليوم', 'Time today')}</dt><dd>${a?.today ? esc(durText(a.today)) : a ? T('لم يدخل اليوم', 'Not today') : none}</dd></div>
+      <div><dt>${T('آخر 7 أيام', 'Last 7 days')}</dt><dd>${a?.week ? `${esc(durText(a.week))}<small>${T('في ' + plural(a.weekDays, ['', 'يوم واحد', 'يومين', 'أيام', 'يوماً']), `on ${a.weekDays} day(s)`)}</small>` : none}</dd></div>
+      <div><dt>${T('أنشأ الحساب', 'Joined')}</dt><dd>${esc(fmtStamp(x.joined_at))}</dd></div>
+    </dl>
+    ${a?.visits.length ? `<details class="u-visits"><summary>${T(`سجل الزيارات (${a.visits.length})`, `Visit log (${a.visits.length})`)}</summary><ol>${a.visits.slice(0, 30).map((v) => `<li><span>${esc(fmtDay(dKey(new Date(v.started_at)), { weekday: 'short', day: 'numeric', month: 'short' }))}</span><span class="vt"><bdi>${esc(clockOf(v.started_at))}</bdi> – <bdi>${esc(clockOf(v.last_ping_at))}</bdi></span><b>${esc(durText(visitMs(v)))}</b><small>${dev(v.device)}</small></li>`).join('')}</ol></details>` : ''}`;
 }
 function usersPanelHTML() {
   const m = S.members;
@@ -1005,7 +1062,7 @@ function usersPanelHTML() {
   const list = m ? `<div class="user-list">${rows.map(userRowHTML).join('')}</div>` : `<p class="dim" style="margin:0 0 12px">${T('تعذّر تحميل قائمة المستخدمين. اضغط تحديث.', "Couldn't load the users list. Press refresh.")}</p>`;
   const form = `<div class="u-invite"><h3 class="h-sub">${T('دعوة مستخدم جديد', 'Invite a new user')}</h3>
     <form class="form" data-form="ea"><div class="field"><label for="ean">${T('الاسم', 'Name')}</label><input class="input" id="ean" name="name" dir="auto" required></div><div class="field"><label for="eae">${T('البريد', 'Email')}</label><input class="input ltr-field" id="eae" name="email" type="email" required></div><p class="err" data-err></p><div class="form-actions"><button class="btn btn-gold" type="submit">${ic('users')}${T('إنشاء الدعوة', 'Create invite')}</button></div></form>
-    <p class="dim" style="margin:10px 0 0;font-size:13px">${T('لا يدخل المكتب إلا من تدعوه أنت، ببريده وكلمة مرور يضعها بنفسه. رابط الدعوة يعمل مرة واحدة، والحذف يقطع الدخول فوراً.', 'Only people you invite can enter, with their email and a password they set. An invite link works once, and deleting a user cuts their access at once.')}</p></div>`;
+    <p class="dim" style="margin:10px 0 0;font-size:13px">${T('لا يدخل المكتب إلا من تدعوه أنت، ببريده وكلمة مرور يضعها بنفسه. رابط الدعوة يعمل مرة واحدة، والحذف يقطع الدخول فوراً. «آخر ظهور» والمدة تُحسب من فتح الموقع فعلياً، دقيقة بدقيقة، ما دامت الصفحة أمام المستخدم.', 'Only people you invite can enter, with their email and a password they set. An invite link works once, and deleting a user cuts their access at once. Last seen and time are measured minute by minute while the page is open in front of the user.')}</p></div>`;
   return `<section class="panel" id="users-panel">${head}${list}${form}</section>`;
 }
 
@@ -1799,6 +1856,8 @@ function start() {
     setTimeout(startReview, 900);
   }
   setInterval(() => { if (!sheetEl) render(); }, 5 * 60 * 1000);
+  heartbeat(); setInterval(heartbeat, 60 * 1000);
+  if (isCEO()) refreshMembers();
 }
 
 async function boot() {
