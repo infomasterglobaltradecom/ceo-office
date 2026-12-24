@@ -6,7 +6,7 @@ const CONFIG = {
 const TZ = 'Asia/Riyadh';
 const params = new URLSearchParams(location.search);
 const DEMO = params.has('demo');
-const VERSION = 17; // the same number as ?v= in index.html and V in sw.js
+const VERSION = 18; // the same number as ?v= in index.html and V in sw.js
 
 /* ------------------------------------------------------------------ language */
 let LANG = (() => { try { return localStorage.getItem('lang') === 'en' ? 'en' : 'ar'; } catch (e) { return 'ar'; } })();
@@ -171,6 +171,8 @@ const fileCount = (id) => { if (fcLen !== S.task_files.length) { fcMap = new Map
 const fmtSize = (b) => (b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round((b || 0) / 1024)) + ' KB');
 function upsert(list, row) { const i = list.findIndex((x) => x.id === row.id); if (i >= 0) list[i] = { ...list[i], ...row }; else list.push(row); }
 const PRI = { urgent: 0, high: 1, normal: 2, low: 3 };
+const leadText = (m, by = false) => (m === 60 ? T(by ? 'بساعة' : 'ساعة', '1 hour') : (by && isAr() ? 'بـ' : '') + N(m, ['', 'دقيقة', by ? 'دقيقتين' : 'دقيقتان', 'دقائق', 'دقيقة'], ['', '1 min', 'min']));
+const REPEAT = () => ({ daily: T('يومياً', 'Daily'), weekly: T('أسبوعياً', 'Weekly'), monthly: T('شهرياً', 'Monthly') });
 function sortTasks(a, b) {
   if (a.status === 'doing' && b.status !== 'doing') return -1;
   if (b.status === 'doing' && a.status !== 'doing') return 1;
@@ -181,6 +183,7 @@ function sortTasks(a, b) {
 }
 
 /* ------------------------------------------------------------------ sound */
+const RINGS = 2; // how many times the chime sounds for a new alert, two seconds apart
 const Sound = {
   ctx: null, pending: false,
   enabled() { try { return localStorage.getItem('sound') !== 'off'; } catch (e) { return true; } },
@@ -202,7 +205,7 @@ const Sound = {
   ring() {
     if (!this.enabled() || this.timers.length) return;
     this.play();
-    for (let i = 1; i < 5; i++) this.timers.push(setTimeout(() => { if (this.ctx?.state === 'running') this.chime(); if (i === 4) this.timers = []; }, i * 2000));
+    for (let i = 1; i < RINGS; i++) this.timers.push(setTimeout(() => { if (this.ctx?.state === 'running') this.chime(); if (i === RINGS - 1) this.timers = []; }, i * 2000));
   },
   hush() { this.timers.forEach(clearTimeout); this.timers = []; this.pending = false; },
   chime() {
@@ -274,7 +277,7 @@ const Motion = {
 const chimedKey = () => 'chimed:' + (S.profile?.id || 'x');
 function chimedSet() { try { return new Set(JSON.parse(localStorage.getItem(chimedKey()) || '[]')); } catch (e) { return new Set(); } }
 function markChimed(ids) { const s = chimedSet(); ids.forEach((i) => s.add(String(i))); try { localStorage.setItem(chimedKey(), JSON.stringify([...s].slice(-400))); } catch (e) { /* ignore */ } }
-// Alerts once per notification: the chime rings 5 times over 10 s plus one banner; red rings stay on the bell until it is opened
+// Alerts once per notification: the chime rings twice (RINGS) plus one banner; red rings stay on the bell until it is opened
 function alertNew(list, { summary = false } = {}) {
   const seen = chimedSet();
   const fresh = list.filter((n) => !n.read_at && !seen.has(String(n.id)));
@@ -287,7 +290,11 @@ function alertNew(list, { summary = false } = {}) {
 
 /* ------------------------------------------------------------------ data layer */
 let sb = null;
-const TABLES = ['companies', 'tasks', 'events', 'reports', 'approvals', 'notifications', 'email_alerts', 'ai_questions', 'task_files'];
+const TABLES = ['companies', 'tasks', 'events', 'reports', 'approvals', 'notifications', 'email_alerts', 'ai_questions', 'task_files', 'item_files'];
+// files hang on a task (table task_files) or on an approval request or a calendar event (table item_files)
+const FKEY = { task: 'task_id', approval: 'approval_id', event: 'event_id' };
+const filesOf = (kind, id) => (kind === 'task' ? S.task_files : S.item_files || []).filter((f) => f[FKEY[kind]] === id);
+const allFiles = () => [...S.task_files, ...(S.item_files || [])];
 // nothing is ever deleted: these three are archived instead, and kept in S.arch
 const ARCH = ['tasks', 'events', 'approvals'];
 // files that can be attached to a task
@@ -297,7 +304,7 @@ const FILE_ACCEPT = Object.keys(FILE_TYPES).map((e) => '.' + e).join(',') + ',im
 const fileExt = (name) => ((name || '').match(/\.([A-Za-z0-9]{1,8})$/) || [0, ''])[1].toLowerCase();
 const fileMime = (file) => (Object.values(FILE_TYPES).includes(file.type) ? file.type : FILE_TYPES[fileExt(file.name)] || '');
 
-const PROFILE_COLS = 'id,email,role,full_name,name_en,created_at,removed_at';
+const PROFILE_COLS = 'id,email,role,full_name,name_en,created_at,removed_at,remind_min';
 // counts local saves and live changes, so a catch-up that raced with one of them is thrown away and repeated
 let mut = 0;
 function sbApi() {
@@ -324,19 +331,21 @@ function sbApi() {
         opt(sb.from('ai_state').select('*').maybeSingle()),
       ]);
       const task_files = await opt(sb.from('task_files').select('*').order('created_at').limit(5000));
+      const item_files = await opt(sb.from('item_files').select('*').order('created_at').limit(5000));
       const email_links = await opt(sb.from('email_links').select('key,url'));
       const mine = chk(me);
       const profile = mine && !mine.removed_at ? mine : null;
       let members = null;
       if (profile?.role === 'ceo') { const r = await sb.rpc('list_members'); members = r.error ? null : r.data; }
-      return { profile, members, profiles: chk(profiles), companies: chk(companies), tasks: chk(tasks), events: chk(events), reports: chk(reports), approvals: chk(approvals), notifications: chk(notifications), email_alerts: email_alerts || [], ai_questions: ai_questions || [], ai_state, email_links, task_files: task_files || [] };
+      return { profile, members, profiles: chk(profiles), companies: chk(companies), tasks: chk(tasks), events: chk(events), reports: chk(reports), approvals: chk(approvals), notifications: chk(notifications), email_alerts: email_alerts || [], ai_questions: ai_questions || [], ai_state, email_links, task_files: task_files || [], item_files: item_files || [] };
     },
     async insert(t, row) { mut++; try { return chk(await sb.from(t).insert(row).select().single()); } finally { mut++; } },
     async update(t, id, patch) { mut++; try { return chk(await sb.from(t).update(patch).eq('id', id).select().single()); } finally { mut++; } },
-    async upload(taskId, file) {
-      const ext = fileExt(file.name), path = `${taskId}/${uid()}${ext ? '.' + ext : ''}`, mime = fileMime(file);
+    async one(t, id) { return chk(await sb.from(t).select('*').eq('id', id).maybeSingle()); },
+    async upload(kind, id, file) {
+      const ext = fileExt(file.name), path = `${id}/${uid()}${ext ? '.' + ext : ''}`, mime = fileMime(file);
       chk(await sb.storage.from('task-files').upload(path, file, { contentType: mime, upsert: false }));
-      mut++; try { return chk(await sb.from('task_files').insert({ task_id: taskId, path, name: file.name.slice(0, 200), mime, size: file.size }).select().single()); } finally { mut++; }
+      mut++; try { return chk(await sb.from(kind === 'task' ? 'task_files' : 'item_files').insert({ [FKEY[kind]]: id, path, name: file.name.slice(0, 200), mime, size: file.size }).select().single()); } finally { mut++; }
     },
     async fileUrls(paths) { const r = await sb.storage.from('task-files').createSignedUrls(paths, 3600); if (r.error) throw r.error; return r.data.map((x) => x.signedUrl); },
     async log(task_id, action, note = null) { await sb.from('task_log').insert({ task_id, action, note }); },
@@ -346,6 +355,15 @@ function sbApi() {
   };
 }
 
+// demo only: the date of a recurring task's next round (the database works it out for real)
+function nextRound(due, repeat) {
+  const today = todayKey(); let d = due || today;
+  if (repeat === 'daily') return addDays(d > today ? d : today, 1);
+  if (repeat === 'weekly') { do { d = addDays(d, 7); } while (d <= today); return d; }
+  const [y, m, day] = (due || today).split('-').map(Number); let n = 1, k;
+  do { const t = new Date(Date.UTC(y, m - 1 + n, 1, 12)), last = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0, 12)).getUTCDate(); t.setUTCDate(Math.min(day, last)); k = t.toISOString().slice(0, 10); n++; } while (k <= today);
+  return k;
+}
 function demoApi() {
   const role = params.get('demo') === 'ea' ? 'ea' : 'ceo';
   const db = demoSeed();
@@ -356,17 +374,25 @@ function demoApi() {
     { email: 'mona@example.com', name: 'منى', code: 'demo6f5e4d3c2b1a', invited_at: new Date(Date.now() - 26 * 36e5).toISOString(), opened_at: null },
   ] : [];
   const demoEyes = demoEyesSeed(db);
-  db.email_alerts = demoEyes.alerts; db.ai_questions = demoEyes.questions; db.task_files = []; const blobs = {};
+  db.email_alerts = demoEyes.alerts; db.ai_questions = demoEyes.questions; db.task_files = []; db.item_files = []; const blobs = {};
   db.task_log = db.tasks.flatMap((t) => [{ task_id: t.id, action: 'create', note: null, by: 'u-ea', at: new Date(Date.now() - 3 * 864e5).toISOString() }, ...(t.postpone_count ? [{ task_id: t.id, action: 'tomorrow', note: null, by: 'u-ceo', at: new Date(Date.now() - 864e5).toISOString() }] : []), ...(t.done_at ? [{ task_id: t.id, action: 'done', note: null, by: 'u-ceo', at: t.done_at }] : [])]);
   const demoMembers = () => ({
     members: db.profiles.filter((p) => !p.removed_at).map((p) => ({ id: p.id, email: p.email, role: p.role, name: p.full_name, name_en: p.name_en, joined_at: new Date(Date.now() - 2 * 864e5).toISOString(), last_sign_in_at: new Date(Date.now() - 3 * 864e5).toISOString(), last_seen_at: p.role === 'ceo' ? nowISO() : new Date(Date.now() - 43 * 6e4).toISOString() })),
     invites: demoInv.map((x) => ({ ...x })),
   });
   return {
-    async loadAll() { return { profile: me, members: role === 'ceo' ? demoMembers() : null, ai_state: demoEyes.state, ...JSON.parse(JSON.stringify({ profiles: db.profiles, companies: db.companies, tasks: db.tasks, events: db.events, reports: db.reports, approvals: db.approvals, notifications: db.notifications.filter((n) => n.recipient === me.id), email_alerts: db.email_alerts, ai_questions: db.ai_questions, task_files: db.task_files })) }; },
+    async loadAll() { return { profile: me, members: role === 'ceo' ? demoMembers() : null, ai_state: demoEyes.state, ...JSON.parse(JSON.stringify({ profiles: db.profiles, companies: db.companies, tasks: db.tasks, events: db.events, reports: db.reports, approvals: db.approvals, notifications: db.notifications.filter((n) => n.recipient === me.id), email_alerts: db.email_alerts, ai_questions: db.ai_questions, task_files: db.task_files, item_files: db.item_files })) }; },
     async insert(t, row) { const r = { id: uid(), created_at: nowISO(), ...row }; if (t === 'ai_questions') Object.assign(r, { asked_by: me.id, status: 'pending' }); if (t === 'tasks') Object.assign(r, { postpone_count: 0, status: r.status || 'todo', created_by: me.id }); if (t === 'approvals') { r.status = 'pending'; r.requested_by = me.id; } if (t === 'reports') r.created_by = me.id; db[t].push(r); return { ...r }; },
-    async update(t, id, patch) { const r = db[t].find((x) => x.id === id); Object.assign(r, patch); if (t === 'approvals' && patch.status) r.decided_at = nowISO(); return { ...r }; },
-    async upload(taskId, file) { const path = `${taskId}/${uid()}.${fileExt(file.name)}`; blobs[path] = URL.createObjectURL(file); const r = { id: uid(), task_id: taskId, path, name: file.name, mime: fileMime(file), size: file.size, uploaded_by: me.id, created_at: nowISO() }; db.task_files.push(r); return { ...r }; },
+    async update(t, id, patch) {
+      const r = db[t].find((x) => x.id === id), was = r.status; Object.assign(r, patch); if (t === 'approvals' && patch.status) r.decided_at = nowISO();
+      if (t === 'tasks' && r.repeat) { // what the database does for a recurring task
+        if (r.status === 'done' && was !== 'done' && !r.repeat_child) { const kid = { ...r, id: uid(), status: 'todo', done_at: null, started_at: null, postpone_count: 0, archived_at: null, due_date: nextRound(r.due_date, r.repeat), repeat_child: null, repeat_from: r.id, created_at: nowISO() }; db.tasks.push(kid); r.repeat_child = kid.id; }
+        else if (was === 'done' && r.status !== 'done' && r.repeat_child) { const kid = db.tasks.find((x) => x.id === r.repeat_child); if (kid && kid.status === 'todo' && !kid.archived_at && !kid.postpone_count) { kid.archived_at = nowISO(); r.repeat_child = null; } }
+      }
+      return { ...r };
+    },
+    async one(t, id) { const r = db[t].find((x) => x.id === id); return r ? { ...r } : null; },
+    async upload(kind, id, file) { const path = `${id}/${uid()}.${fileExt(file.name)}`; blobs[path] = URL.createObjectURL(file); const r = { id: uid(), [FKEY[kind]]: id, path, name: file.name, mime: fileMime(file), size: file.size, uploaded_by: me.id, created_at: nowISO() }; db[kind === 'task' ? 'task_files' : 'item_files'].push(r); return { ...r }; },
     async fileUrls(paths) { return paths.map((x) => blobs[x] || ''); },
     async log(task_id, action, note = null) { db.task_log.push({ task_id, action, note, by: me.id, at: nowISO() }); },
     async logs(taskId) { return db.task_log.filter((l) => l.task_id === taskId).map((l) => ({ ...l })).reverse(); },
@@ -490,7 +516,7 @@ function subscribe() {
   channel = sb.channel('office-' + S.profile.id);
   channel.on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, (p) => { if (p.new?.id) { mut++; upsert(S.profiles, p.new); if (p.new.id === S.profile.id) Object.assign(S.profile, p.new); softRender(); } });
   channel.on('postgres_changes', { event: '*', schema: 'public', table: 'ai_state' }, (p) => { if (p.new && p.new.id) { mut++; S.ai_state = p.new; softRender(); } });
-  ['tasks', 'approvals', 'reports', 'events', 'companies', 'email_alerts', 'ai_questions', 'task_files'].forEach((t) =>
+  ['tasks', 'approvals', 'reports', 'events', 'companies', 'email_alerts', 'ai_questions', 'task_files', 'item_files'].forEach((t) =>
     channel.on('postgres_changes', { event: '*', schema: 'public', table: t }, (p) => {
       mut++;
       if (p.eventType === 'DELETE') S[t] = S[t].filter((x) => x.id !== p.old.id);
@@ -871,6 +897,7 @@ function render() {
   const y = window.scrollY, app = $('#app'), keep = render.last === r.id ? keepUI(app) : null;
   app.innerHTML = shellHTML(r, views[r.id](r));
   if (keep) restoreUI(app, keep);
+  if (app.querySelector('.card-files')) signLinks(app);
   if (render.last === r.id) window.scrollTo(0, y);
   render.last = r.id;
   if (S.ui.notifOpen) renderNotifPanel();
@@ -893,6 +920,7 @@ function taskHTML(t, { actions = true } = {}) {
           ${doing ? `<span class="doing-pill">${T('قيد التنفيذ', 'In progress')}</span>` : ''}
           ${t.status === 'waiting' ? `<span class="owner-tag">${T('بانتظار طرف آخر', 'Waiting on others')}</span>` : ''}
           ${ownerTag(t)}
+          ${t.repeat && REPEAT()[t.repeat] ? `<span class="rep-tag" title="${T('مهمة متكررة', 'Recurring task')}">${ic('refresh')}${REPEAT()[t.repeat]}</span>` : ''}
           ${nf ? `<span class="att" title="${T('مرفقات', 'Attachments')}">${ic('clip')}${nf}</span>` : ''}
           ${arch ? `<span class="arch-tag">${T('في الأرشيف', 'Archived')}</span>` : ''}
           ${t.postpone_count >= 2 && isOpen(t) ? `<span class="post-note">${T('أُجّلت ', 'Postponed ')}${N(t.postpone_count, ['', 'مرة', 'مرتين', 'مرات', 'مرة'], ['', 'once', 'times'])}</span>` : ''}
@@ -920,6 +948,7 @@ function approvalHTML(a) {
     <h4 dir="auto">${esc(a.title)}</h4>
     ${a.details ? `<p dir="auto">${esc(a.details)}</p>` : ''}
     ${a.amount != null ? `<div class="amount"><span>${fmtNum(a.amount)}</span><small>${esc(CUR()[a.currency] || a.currency || '')}</small></div>` : ''}
+    ${filesOf('approval', a.id).length ? `<div class="files card-files" data-files>${filesOf('approval', a.id).map((f) => fileChip(f)).join('')}</div>` : ''}
     ${a.ceo_note ? `<div class="appr-note"><span class="dim">${T('ملاحظة المدير: ', 'CEO note: ')}</span><span dir="auto">${esc(a.ceo_note)}</span></div>` : ''}
     ${decide ? `<div class="appr-actions">
         <button class="btn btn-gold" data-act="appr-decide" data-v="approved" data-id="${a.id}">${ic('check')}${T('موافقة', 'Approve')}</button>
@@ -936,7 +965,7 @@ function eventHTML(e) {
   return `<div class="ev ${state} ${e.archived_at ? 'cancelled' : ''}" data-act="ev-open" data-id="${e.id}">
     <div class="ev-time">${fmtTime(e.starts_at)}${e.ends_at ? `<small>${fmtTime(e.ends_at)}</small>` : ''}</div>
     <div class="ev-card" style="--c:${esc(coColor(e.company_id))}"><h5 dir="auto">${esc(e.title)}</h5>
-      <div class="meta">${e.archived_at ? `<span class="arch-tag">${T('ملغى', 'Cancelled')}</span>` : ''}<span>${ic(k?.[0] || 'cal')}${k?.[1] || ''}</span>${e.company_id ? `<span class="co" style="--c:${esc(coColor(e.company_id))}"><span class="cdot"></span>${esc(coName(e.company_id))}</span>` : ''}${e.location ? `<span dir="auto">${ic('pin')}${esc(e.location)}</span>` : ''}${safeUrl(e.meeting_url) ? `<a href="${esc(safeUrl(e.meeting_url))}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${ic('link')}${T('رابط الاجتماع', 'Meeting link')}</a>` : ''}</div>
+      <div class="meta">${e.archived_at ? `<span class="arch-tag">${T('ملغى', 'Cancelled')}</span>` : ''}<span>${ic(k?.[0] || 'cal')}${k?.[1] || ''}</span>${e.company_id ? `<span class="co" style="--c:${esc(coColor(e.company_id))}"><span class="cdot"></span>${esc(coName(e.company_id))}</span>` : ''}${e.location ? `<span dir="auto">${ic('pin')}${esc(e.location)}</span>` : ''}${filesOf('event', e.id).length ? `<span class="att" title="${T('مرفقات', 'Attachments')}">${ic('clip')}${filesOf('event', e.id).length}</span>` : ''}${safeUrl(e.meeting_url) ? `<a href="${esc(safeUrl(e.meeting_url))}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${ic('link')}${T('رابط الاجتماع', 'Meeting link')}</a>` : ''}</div>
     </div></div>`;
 }
 const MOOD = () => ({ great: ['star', T('يوم ممتاز', 'Great day')], good: ['calm', T('يوم جيد', 'Good day')], busy: ['bolt', T('ضغط عمل', 'Busy day')], blocked: ['block', T('يوجد تعطّل', 'Blocked')] });
@@ -1375,9 +1404,12 @@ function viewSettings() {
           <div class="seg"><button class="${isAr() ? 'on' : ''}" data-act="lang-set" data-v="ar">العربية</button><button class="${!isAr() ? 'on' : ''}" data-act="lang-set" data-v="en">English</button></div>
           <p class="dim" style="margin:10px 0 0;font-size:13px">${T('تتغير القوائم والأزرار والعناوين فقط. ما تكتبه في المهام والتقارير يبقى كما كتبته.', 'Only menus, buttons and headings change. Whatever you write in tasks and reports stays as written.')}</p></section>
         <section class="panel"><div class="panel-head"><h2 class="h-section">${T('صوت التنبيه', 'Alert sound')}</h2></div>
-          <p class="muted" style="margin:0 0 12px;font-size:14px">${T('عند وصول أي تنبيه جديد ترن نغمة هادئة 5 مرات خلال 10 ثوانٍ ثم تسكت، وتبقى دوائر حمراء تنبض حول الجرس حتى تفتحه.', 'When a new alert arrives, a calm tone rings 5 times over 10 seconds and then stops; red rings keep pulsing around the bell until you open it.')}</p>
+          <p class="muted" style="margin:0 0 12px;font-size:14px">${T('عند وصول أي تنبيه جديد ترن نغمة هادئة مرتين ثم تسكت، وتبقى دوائر حمراء تنبض حول الجرس حتى تفتحه.', 'When a new alert arrives, a calm tone rings twice and then stops; red rings keep pulsing around the bell until you open it.')}</p>
           <div style="display:flex;flex-wrap:wrap;gap:10px"><div class="seg"><button class="${sOn ? 'on' : ''}" data-act="sound-set" data-v="on">${ic('volume')} ${T('مفعّل', 'On')}</button><button class="${!sOn ? 'on' : ''}" data-act="sound-set" data-v="off">${ic('mute')} ${T('صامت', 'Off')}</button></div>
           <button class="btn btn-line btn-sm" data-act="sound-test">${ic('bell')}${T('جرّب النغمة', 'Play sample')}</button></div></section>
+        <section class="panel" id="remind-panel"><div class="panel-head"><h2 class="h-section">${T('التذكير قبل الموعد', 'Reminder before the time')}</h2></div>
+          <p class="muted" style="margin:0 0 12px;font-size:14px">${T('تنبيه ونغمة قبل وقت المهمة التي حددت لها ساعة، وقبل مواعيد التقويم. يعمل ما دام المكتب مفتوحاً على جهاز أحد المستخدمين.', 'An alert and a tone before the time of a task that has an hour set, and before calendar events. It works while the office is open on any user\'s device.')}</p>
+          <div class="seg seg-wrap">${[0, 5, 10, 15, 30, 60].map((m) => `<button class="${(S.profile.remind_min ?? 15) === m ? 'on' : ''}" data-act="remind-set" data-v="${m}">${m ? leadText(m) : T('بدون', 'Off')}</button>`).join('')}</div></section>
         <section class="panel"><div class="panel-head"><h2 class="h-section">${T('الحركة', 'Motion')}</h2></div>
           <p class="muted" style="margin:0 0 12px;font-size:14px">${T('دائرة ذهبية تسير ببطء على خط الجبال في لوحة اليوم، ومعها ذيل ضوئي، وتقف أحياناً على القمم.', 'A gold circle moves slowly along the mountain line on Today, with a light trail, pausing now and then on a peak.')}</p>
           <div class="seg"><button class="${Motion.enabled() ? 'on' : ''}" data-act="motion-set" data-v="on">${T('مفعّلة', 'On')}</button><button class="${!Motion.enabled() ? 'on' : ''}" data-act="motion-set" data-v="off">${T('متوقفة', 'Off')}</button></div></section>
@@ -1417,7 +1449,7 @@ function viewSettings() {
 let sheetEl = null;
 // what the form in a sheet holds right now; compared with what it held when it opened
 const sheetSnap = (root) => { const f = root.querySelector('form'); return f ? JSON.stringify([...new FormData(f).entries()].filter(([, v]) => typeof v === 'string')) : ''; };
-const sheetDirty = () => { if (!sheetEl) return false; const f = sheetEl.querySelector('form'); return sheetSnap(sheetEl) !== sheetEl._snap || !!(f && f._queue && f._queue.length); };
+const sheetDirty = () => { if (!sheetEl) return false; const f = sheetEl.querySelector('form'); return sheetSnap(sheetEl) !== sheetEl._snap || !!(f && f._queue && f._queue.length) || !!(f && f._wait && f._added && f._added.length); };
 // closing by the X, a click outside or Escape: with unsaved text, ask first
 function requestClose() {
   if (!sheetEl) return;
@@ -1464,13 +1496,11 @@ function taskSheet(t = null, preset = {}) {
     </div>
     <div class="field"><span class="lbl">${T('الموعد', 'Due')}</span>${pickHTML('_q', quick, quick.some(([k]) => k === (v.due_date || '')) ? v.due_date || '' : '__')}
       <div class="row2"><input class="input" type="date" name="due_date" value="${esc(v.due_date || '')}" aria-label="${T('التاريخ', 'Date')}"><input class="input" type="time" name="due_time" value="${esc((v.due_time || '').slice(0, 5))}" aria-label="${T('الوقت', 'Time')}"></div></div>
+    <div class="field"><span class="lbl">${T('التكرار', 'Repeat')}</span>${pickHTML('repeat', [['', T('بدون', 'None')], ...Object.entries(REPEAT())], v.repeat || '')}
+      <span class="dim hint">${T('عند إنجاز المهمة المتكررة تُجهَّز المرة القادمة تلقائياً بموعدها الجديد.', 'When a recurring task is completed, the next round is prepared automatically with its new date.')}</span></div>
     ${t ? `<div class="field"><span class="lbl">${T('الحالة', 'Status')}</span>${pickHTML('status', [['todo', T('جديدة', 'To do')], ['doing', T('قيد التنفيذ', 'In progress')], ['waiting', T('بانتظار طرف آخر', 'Waiting')], ['done', T('منجزة', 'Done')]], v.status)}</div>` : ''}
     <div class="field"><label for="td">${T('تفاصيل', 'Details')}</label><textarea class="textarea" id="td" name="details" dir="auto" placeholder="${T('اختياري', 'Optional')}">${esc(v.details || '')}</textarea></div>
-    <div class="field"><span class="lbl">${T('المرفقات', 'Attachments')}</span>
-      <div class="files" data-files>${t ? S.task_files.filter((f) => f.task_id === t.id).map((f) => fileChip(f)).join('') : ''}</div>
-      <div class="file-dl" data-filebar></div>
-      <div class="file-row"><label class="btn btn-line btn-sm" for="tfile">${ic('clip')}${T('إرفاق ملف', 'Attach a file')}</label><span class="dim">${T('PDF أو صورة أو Excel أو Word، حتى 25 ميجابايت', 'PDF, image, Excel or Word, up to 25 MB')}</span></div>
-      <input type="file" id="tfile" multiple accept="${FILE_ACCEPT}" hidden></div>
+    ${filesFieldHTML('task', t)}
     <p class="err" data-err></p>
     <div class="form-actions"><button class="btn btn-gold" type="submit">${t ? T('حفظ التعديلات', 'Save changes') : T('إضافة المهمة', 'Add task')}</button>${t ? (t.archived_at ? `<button class="btn btn-ghost" type="button" data-act="task-restore" data-id="${t.id}">${ic('restore')}${T('استرجاع', 'Restore')}</button>` : `<button class="btn btn-ghost" type="button" data-act="task-archive" data-id="${t.id}">${ic('archive')}${T('أرشفة', 'Archive')}</button>`) : ''}</div>
     ${t && t.postpone_count ? `<p class="dim" style="margin:0;font-size:13px">${T('أُجّلت ', 'Postponed ')}${N(t.postpone_count, ['', 'مرة واحدة', 'مرتين', 'مرات', 'مرة'], ['', 'once', 'times'])}.</p>` : ''}
@@ -1480,16 +1510,7 @@ function taskSheet(t = null, preset = {}) {
     if (t) { loadHistory(t.id, el.querySelector('[data-hist]')); el.querySelector('.t-hist').addEventListener('toggle', (e) => { if (e.target.open) e.target.scrollIntoView({ block: 'end', behavior: 'smooth' }); }); }
     form.querySelector('[data-pick="_q"]').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) form.due_date.value = b.dataset.v; });
     form.dataset.id = t?.id || '';
-    const box = form.querySelector('[data-files]'), input = form.querySelector('#tfile');
-    form._queue = [];
-    form._drawQueue = () => { box.querySelectorAll('.fchip.q').forEach((x) => x.remove()); box.insertAdjacentHTML('beforeend', form._queue.map((f, i) => fileChip({ name: f.name, size: f.size }, i)).join('')); };
-    input.addEventListener('change', () => {
-      const ok = [...input.files].filter(fileOk); input.value = '';
-      if (!ok.length) return;
-      if (form.dataset.id) uploadFiles(form.dataset.id, ok, box); else { form._queue.push(...ok); form._drawQueue(); }
-    });
-    box.addEventListener('change', (e) => { if (e.target.classList.contains('fsel')) drawFileBar(form); });
-    signLinks(box); drawFileBar(form);
+    mountFiles(form, 'task');
   });
 }
 // who did what to a task, and when (newest first)
@@ -1503,6 +1524,25 @@ async function loadHistory(taskId, box) {
     box.innerHTML = rows.length ? rows.map((l) => `<li><b>${esc(HIST()[l.action] || l.action)}</b>${l.note ? `<span class="hn" dir="auto">${esc(l.note)}</span>` : ''}<span class="hw">${esc(who(l.by))}</span><time>${esc(fmtStamp(l.at))}</time></li>`).join('') : `<li class="dim">${T('لا يوجد سجل لهذه المهمة بعد.', 'No history for this task yet.')}</li>`;
     const c = box.closest('details').querySelector('.hc'); if (c) c.textContent = rows.length ? ` (${rows.length})` : '';
   } catch (e) { console.error(e); if (box.isConnected) box.innerHTML = `<li class="dim">${T('تعذّر تحميل السجل. أغلق المهمة وافتحها من جديد.', "Couldn't load the history. Close the task and open it again.")}</li>`; }
+}
+// the attachments block of a form: the saved files, the download bar and the attach button
+const filesFieldHTML = (kind, item) => `<div class="field"><span class="lbl">${T('المرفقات', 'Attachments')}</span>
+      <div class="files" data-files>${item ? filesOf(kind, item.id).map((f) => fileChip(f)).join('') : ''}</div>
+      <div class="file-dl" data-filebar></div>
+      <div class="file-row"><label class="btn btn-line btn-sm" for="tfile">${ic('clip')}${T('إرفاق ملف', 'Attach a file')}</label><span class="dim">${T('PDF أو صورة أو Excel أو Word، حتى 25 ميجابايت', 'PDF, image, Excel or Word, up to 25 MB')}</span></div>
+      <input type="file" id="tfile" multiple accept="${FILE_ACCEPT}" hidden></div>`;
+// a saved item uploads at once; a new one keeps the files in a queue until it is saved
+function mountFiles(form, kind) {
+  const box = form.querySelector('[data-files]'), input = form.querySelector('#tfile');
+  form._queue = []; form._added = [];
+  form._drawQueue = () => { box.querySelectorAll('.fchip.q').forEach((x) => x.remove()); box.insertAdjacentHTML('beforeend', form._queue.map((f, i) => fileChip({ name: f.name, size: f.size }, i)).join('')); };
+  input.addEventListener('change', () => {
+    const ok = [...input.files].filter(fileOk); input.value = '';
+    if (!ok.length) return;
+    if (form.dataset.id) uploadFiles(kind, form.dataset.id, ok, box); else { form._queue.push(...ok); form._drawQueue(); }
+  });
+  box.addEventListener('change', (e) => { if (e.target.classList.contains('fsel')) drawFileBar(form); });
+  signLinks(box); drawFileBar(form);
 }
 // one attachment: a link once signed; a queued file (not uploaded yet) can be taken off the list
 function fileChip(f, qi = -1) {
@@ -1544,20 +1584,29 @@ function fileOk(file) {
   if (file.size > FILE_MAX) { toast(T(`الملف ${file.name} أكبر من 25 ميجابايت.`, `${file.name} is larger than 25 MB.`), { icon: 'alert' }); return false; }
   return true;
 }
+// private files open through a link that is valid for an hour; one made in the last 50 minutes is used again
+const signed = new Map();
 async function signLinks(box) {
   const as = [...box.querySelectorAll('a.flink[data-path]:not([href])')];
   if (!as.length) return;
-  try { const urls = await api.fileUrls(as.map((a) => a.dataset.path)); as.forEach((a, i) => { if (urls[i]) a.href = urls[i]; }); } catch (e) { console.error(e); }
+  const fresh = (path) => { const x = signed.get(path); return x && Date.now() - x.at < 50 * 60000 ? x.url : ''; };
+  const need = [...new Set(as.map((a) => a.dataset.path).filter((path) => !fresh(path)))];
+  try { if (need.length) { const urls = await api.fileUrls(need); need.forEach((path, i) => { if (urls[i]) signed.set(path, { url: urls[i], at: Date.now() }); }); } } catch (e) { console.error(e); }
+  as.forEach((a) => { const u = fresh(a.dataset.path); if (u && a.isConnected) a.href = u; });
 }
-async function uploadFiles(taskId, files, box) {
+async function uploadFiles(kind, id, files, box) {
   let n = 0;
   for (const file of files) {
     let ph = null;
     if (box) { ph = document.createElement('span'); ph.className = 'fchip busy'; ph.innerHTML = `${ic('clip')}<span class="fname" dir="auto">${esc(file.name)}</span><small>${T('جارٍ الرفع…', 'Uploading…')}</small>`; box.appendChild(ph); }
-    try { const r = await api.upload(taskId, file); upsert(S.task_files, r); n++; if (ph) ph.outerHTML = fileChip(r); Promise.resolve(api.log(taskId, 'file', file.name.slice(0, 200))).catch(() => {}); }
+    try {
+      const r = await api.upload(kind, id, file); upsert(kind === 'task' ? S.task_files : S.item_files, r); n++; if (ph) ph.outerHTML = fileChip(r);
+      if (kind === 'task') Promise.resolve(api.log(id, 'file', file.name.slice(0, 200))).catch(() => {});
+      const fm = box && box.closest('form'); if (fm && fm._added) fm._added.push(file.name);
+    }
     catch (e) { console.error(e); ph?.remove(); toast(T(`تعذّر رفع ${file.name}. أعد المحاولة.`, `Couldn't upload ${file.name}. Try again.`), { icon: 'alert' }); }
   }
-  if (box) { signLinks(box); drawFileBar(box.closest('form')); if (n) toast(T(n === 1 ? 'أُرفق الملف بالمهمة.' : `أُرفقت ${n} ملفات بالمهمة.`, n === 1 ? 'File attached to the task.' : `${n} files attached to the task.`), { icon: 'clip' }); }
+  if (box) { signLinks(box); drawFileBar(box.closest('form')); if (n) { toast(T(n === 1 ? 'أُرفق الملف.' : `أُرفقت ${n} ملفات.`, n === 1 ? 'File attached.' : `${n} files attached.`), { icon: 'clip' }); softRender(); } } // the page behind the form shows the new count
   return n;
 }
 // archive or restore a task, event or approval request (nothing is deleted)
@@ -1582,9 +1631,10 @@ function eventSheet(e = null, date, preset = {}) {
     <div class="row2"><div class="field"><label for="el">${T('المكان', 'Location')}</label><input class="input" id="el" name="location" dir="auto" value="${esc(v.location || '')}"></div>
       <div class="field"><label for="eu">${T('رابط الاجتماع', 'Meeting link')}</label><input class="input" id="eu" name="meeting_url" type="url" style="direction:ltr" value="${esc(v.meeting_url || '')}" placeholder="https://"></div></div>
     <div class="field"><label for="en">${T('ملاحظات', 'Notes')}</label><textarea class="textarea" id="en" name="notes" dir="auto">${esc(v.notes || '')}</textarea></div>
+    ${filesFieldHTML('event', e)}
     <p class="err" data-err></p>
     <div class="form-actions"><button class="btn btn-gold" type="submit">${e ? T('حفظ', 'Save') : T('إضافة الموعد', 'Add event')}</button>${e ? (e.archived_at ? `<button class="btn btn-ghost" type="button" data-act="ev-restore" data-id="${e.id}">${ic('restore')}${T('إعادة الموعد', 'Restore')}</button>` : `<button class="btn btn-ghost" type="button" data-act="ev-archive" data-id="${e.id}">${ic('archive')}${T('إلغاء الموعد', 'Cancel event')}</button>`) : ''}</div>
-  </form>`, (el) => { el.querySelector('form').dataset.id = e?.id || ''; });
+  </form>`, (el) => { const form = el.querySelector('form'); form.dataset.id = e?.id || ''; mountFiles(form, 'event'); });
 }
 function approvalSheet(a = null, preset = {}) {
   const v = a || { title: preset.title || '', details: preset.details || '', company_id: '', amount: '', currency: 'SAR', urgency: preset.urgency || 'normal' };
@@ -1595,9 +1645,11 @@ function approvalSheet(a = null, preset = {}) {
       <div class="field"><span class="lbl">${T('العملة', 'Currency')}</span>${pickHTML('currency', Object.entries(CUR()).map(([k, l]) => [k, l]), v.currency || 'SAR')}</div></div>
     <div class="field"><span class="lbl">${T('الأهمية', 'Urgency')}</span>${pickHTML('urgency', [['normal', T('عادي', 'Normal')], ['urgent', T('عاجل', 'Urgent')]], v.urgency)}</div>
     <div class="field"><label for="ad">${T('التفاصيل', 'Details')}</label><textarea class="textarea" id="ad" name="details" dir="auto" placeholder="${T('ما الذي يحتاج المدير معرفته ليقرر؟', 'What does the CEO need to know to decide?')}">${esc(v.details || '')}</textarea></div>
+    ${filesFieldHTML('approval', a)}
+    ${a && a.status === 'info' && !isCEO() ? `<p class="dim" style="margin:0;font-size:13px">${T('أرفقي المطلوب أو عدّلي التفاصيل ثم اضغطي «حفظ»، فيعود الطلب إلى المدير.', 'Attach what was asked for or edit the details, then press Save: the request goes back to the CEO.')}</p>` : ''}
     <p class="err" data-err></p>
     <div class="form-actions"><button class="btn btn-gold" type="submit">${a ? T('حفظ', 'Save') : T('إرسال للمدير', 'Send to CEO')}</button>${a ? `<button class="btn btn-ghost" type="button" data-act="appr-archive" data-id="${a.id}">${ic('archive')}${T('أرشفة', 'Archive')}</button>` : ''}</div>
-  </form>`, (el) => { el.querySelector('form').dataset.id = a?.id || ''; });
+  </form>`, (el) => { const form = el.querySelector('form'); form.dataset.id = a?.id || ''; mountFiles(form, 'approval'); form._wait = !!a && a.status === 'info' && !isCEO(); });
 }
 function reportSheet(r = null) {
   const Tk = todayKey();
@@ -1688,9 +1740,17 @@ function startReview() {
 }
 
 /* ------------------------------------------------------------------ actions */
+// the database prepares (or takes back) the next round of a recurring task: bring that row in at once, without waiting for the live feed
+async function syncRound(row, wasChild) {
+  for (const cid of new Set([row?.repeat_child, wasChild].filter(Boolean))) {
+    if (cid === row.repeat_child && findAny('tasks', cid)) continue;
+    try { const k = await api.one('tasks', cid); if (k) { place('tasks', k); softRender(); } } catch (e) { /* the next catch-up brings it */ }
+  }
+}
 async function taskAction(id, kind, { silent = false } = {}) {
   const t = S.tasks.find((x) => x.id === id); if (!t) return;
   const prev = { status: t.status, done_at: t.done_at, due_date: t.due_date, postpone_count: t.postpone_count, started_at: t.started_at };
+  const spawns = kind === 'done' && !!t.repeat && !t.repeat_child; // completing a recurring task prepares its next round
   const now = nowISO();
   const patch = {
     done: { status: 'done', done_at: now },
@@ -1700,11 +1760,11 @@ async function taskAction(id, kind, { silent = false } = {}) {
   }[kind];
   Object.assign(t, patch); render();
   try {
-    const row = await api.update('tasks', id, patch); upsert(S.tasks, row); api.log(id, kind).catch(() => {});
+    const row = await api.update('tasks', id, patch); upsert(S.tasks, row); api.log(id, kind).catch(() => {}); syncRound(row, t.repeat_child);
   } catch (e) { Object.assign(t, prev); render(); toast(T('تعذّر حفظ التغيير. تحقق من الاتصال وأعد المحاولة.', "Couldn't save the change. Check your connection and try again."), { icon: 'alert' }); return; }
   if (silent) return;
-  const msg = { done: T('تم، أحسنت.', 'Done. Nice work.'), reopen: T('أُعيد فتح المهمة.', 'Task reopened.'), start: T('بدأنا. المهمة الآن قيد التنفيذ.', 'Started. The task is now in progress.'), tomorrow: T('أُجّلت للغد.', 'Moved to tomorrow.') }[kind];
-  toast(msg, { icon: kind === 'tomorrow' ? 'moon' : 'check', undo: async () => { Object.assign(t, prev); render(); try { upsert(S.tasks, await api.update('tasks', id, prev)); } catch (e) { /* ignore */ } } });
+  const msg = { done: spawns ? T('تم، أحسنت. جُهّزت المرة القادمة من هذه المهمة.', 'Done. The next round of this task is ready.') : T('تم، أحسنت.', 'Done. Nice work.'), reopen: T('أُعيد فتح المهمة.', 'Task reopened.'), start: T('بدأنا. المهمة الآن قيد التنفيذ.', 'Started. The task is now in progress.'), tomorrow: T('أُجّلت للغد.', 'Moved to tomorrow.') }[kind];
+  toast(msg, { icon: kind === 'tomorrow' ? 'moon' : 'check', undo: async () => { const kid = (S.tasks.find((x) => x.id === id) || t).repeat_child; Object.assign(t, prev); render(); try { const r = await api.update('tasks', id, prev); upsert(S.tasks, r); render(); syncRound(r, kid); } catch (e) { /* ignore */ } } });
 }
 async function decide(id, status) {
   const a = S.approvals.find((x) => x.id === id); if (!a) return;
@@ -1731,13 +1791,15 @@ async function submitForm(form) {
   try {
     if (kind === 'task') {
       if (!v.title) throw new UserError(T('اكتب عنوان المهمة.', 'Enter a task title.'));
-      const row = { title: v.title, details: v.details || null, company_id: v.company_id || null, priority: v.priority || 'normal', owner: v.owner || 'ceo', due_date: v.due_date || null, due_time: v.due_time || null };
+      const row = { title: v.title, details: v.details || null, company_id: v.company_id || null, priority: v.priority || 'normal', owner: v.owner || 'ceo', due_date: v.due_date || null, due_time: v.due_time || null, repeat: v.repeat || null };
       if (id) {
         if (v.status) { row.status = v.status; const old = findAny('tasks', id) || {}; if (v.status === 'done' && old.status !== 'done') row.done_at = nowISO(); if (v.status !== 'done') row.done_at = null; if (v.status === 'doing' && !old.started_at) row.started_at = nowISO(); }
-        place('tasks', await api.update('tasks', id, row)); api.log(id, 'edit').catch(() => {}); toast(T('حُفظت التعديلات.', 'Changes saved.'), { icon: 'check' });
+        const before = findAny('tasks', id) || {}, saved = await api.update('tasks', id, row);
+        place('tasks', saved); api.log(id, 'edit').catch(() => {}); syncRound(saved, before.repeat_child);
+        toast(saved.repeat_child && !before.repeat_child ? T('حُفظت التعديلات. جُهّزت المرة القادمة من هذه المهمة.', 'Changes saved. The next round of this task is ready.') : T('حُفظت التعديلات.', 'Changes saved.'), { icon: 'check' });
       } else {
         const r = await api.insert('tasks', row); newId = r.id; upsert(S.tasks, r); api.log(r.id, 'create').catch(() => {});
-        const nf = form._queue?.length ? await uploadFiles(r.id, form._queue, null) : 0;
+        const nf = form._queue?.length ? await uploadFiles('task', r.id, form._queue, null) : 0;
         toast(nf ? T(nf === 1 ? 'أُضيفت المهمة مع ملف مرفق.' : `أُضيفت المهمة مع ${nf} ملفات مرفقة.`, nf === 1 ? 'Task added with 1 attachment.' : `Task added with ${nf} attachments.`) : T('أُضيفت المهمة.', 'Task added.'), { icon: 'check' });
       }
     } else if (kind === 'event') {
@@ -1749,13 +1811,19 @@ async function submitForm(form) {
       if (murl && !safeUrl(murl)) throw new UserError(T('رابط الاجتماع يجب أن يبدأ بـ https://', 'The meeting link must start with https://'));
       const row = { title: v.title, kind: v.kind || 'meeting', starts_at, ends_at, company_id: v.company_id || null, location: v.location || null, meeting_url: murl, notes: v.notes || null };
       const er = id ? await api.update('events', id, row) : await api.insert('events', row); if (!id) newId = er.id; place('events', er);
+      if (!id && form._queue?.length) await uploadFiles('event', er.id, form._queue, null);
       S.ui.calSel = v.date; S.ui.calMonth = v.date.slice(0, 7);
       toast(id ? T('حُفظ الموعد.', 'Event saved.') : T('أُضيف الموعد إلى التقويم.', 'Event added to the calendar.'), { icon: 'cal' });
     } else if (kind === 'approval') {
       const amount = v.amount ? Number(String(v.amount).replace(/[,\s]/g, '')) : null;
       if (v.amount && !Number.isFinite(amount)) throw new UserError(T('اكتب المبلغ بالأرقام فقط.', 'Enter the amount in digits only.'));
       const row = { title: v.title, details: v.details || null, company_id: v.company_id || null, amount, currency: v.currency || 'SAR', urgency: v.urgency || 'normal' };
+      const was = id ? findAny('approvals', id) : null;
+      const same = !!was && ['title', 'details', 'company_id', 'currency', 'urgency'].every((k) => (row[k] ?? null) === (was[k] ?? null)) && (row.amount == null ? was.amount == null : Number(row.amount) === Number(was.amount));
+      // answering the CEO's question with a file alone: note it in the details, so the request goes back to him
+      if (was && was.status === 'info' && !isCEO() && same && form._added?.length) row.details = `${row.details ? row.details + '\n' : ''}${T('أُرفق: ', 'Attached: ')}${form._added.join('، ')}`;
       const ar = id ? await api.update('approvals', id, row) : await api.insert('approvals', row); if (!id) newId = ar.id; place('approvals', ar);
+      if (!id && form._queue?.length) await uploadFiles('approval', ar.id, form._queue, null);
       toast(id ? T('حُفظ الطلب.', 'Request saved.') : T('أُرسل الطلب للمدير.', 'Request sent to the CEO.'), { icon: 'stamp' });
     } else if (kind === 'ask') {
       if (!v.question || v.question.length < 2) throw new UserError(T('اكتب سؤالك لكلود.', 'Write your question for Claude.'));
@@ -1830,8 +1898,8 @@ function toggleNotif(open = !S.ui.notifOpen) {
     if (unreadNotifs()) { api.readAll().then(() => { S.notifications.forEach((n) => (n.read_at = n.read_at || nowISO())); }).catch(() => {}); }
   } else render();
 }
-const NIC = { task_new: 'list', task_done: 'check', task_started: 'play', task_postponed: 'moon', approval_new: 'stamp', approval_decided: 'stamp', report_new: 'doc', event_new: 'cal', member_joined: 'users', email_critical: 'eye', ai_answer: 'spark' };
-const NTITLE = () => ({ task_new: T('مهمة جديدة', 'New task'), task_done: T('تم إنجاز مهمة', 'Task completed'), task_started: T('بدأ العمل على مهمة', 'Task started'), task_postponed: T('تأجيل مهمة', 'Task postponed'), approval_new: T('طلب موافقة جديد', 'New approval request'), report_new: T('تقرير يومي جديد', 'New daily report'), event_new: T('موعد جديد في التقويم', 'New calendar event'), member_joined: T('قُبلت الدعوة وأُنشئ الحساب', 'Invite accepted, account created'), email_critical: T('رسالة حرجة في البريد', 'Critical email'), ai_answer: T('ردّ كلود على السؤال', 'Claude answered') });
+const NIC = { task_new: 'list', task_done: 'check', task_started: 'play', task_postponed: 'moon', reminder: 'clock', approval_new: 'stamp', approval_decided: 'stamp', report_new: 'doc', event_new: 'cal', member_joined: 'users', email_critical: 'eye', ai_answer: 'spark' };
+const NTITLE = () => ({ task_new: T('مهمة جديدة', 'New task'), task_done: T('تم إنجاز مهمة', 'Task completed'), task_started: T('بدأ العمل على مهمة', 'Task started'), task_postponed: T('تأجيل مهمة', 'Task postponed'), approval_new: T('طلب موافقة جديد', 'New approval request'), report_new: T('تقرير يومي جديد', 'New daily report'), event_new: T('موعد جديد في التقويم', 'New calendar event'), member_joined: T('قُبلت الدعوة وأُنشئ الحساب', 'Invite accepted, account created'), reminder: T('تذكير: اقترب الموعد', 'Reminder: coming up'), email_critical: T('رسالة حرجة في البريد', 'Critical email'), ai_answer: T('ردّ كلود على السؤال', 'Claude answered') });
 function notifTitle(n) {
   if (n.kind === 'approval_decided') return isAr() ? n.title : ({ 'تمت الموافقة': 'Approved', 'تم الرفض': 'Rejected', 'مطلوب توضيح': 'More info needed', 'أُعيد إرسال الطلب بعد التوضيح': 'Resubmitted with the details you asked for' }[n.title] || 'Request updated');
   return NTITLE()[n.kind] || n.title;
@@ -1906,9 +1974,9 @@ const H = {
   'task-tomorrow': (el) => taskAction(el.dataset.id, 'tomorrow'),
   'task-archive': (el) => setArchived('tasks', el.dataset.id, true),
   'task-restore': (el) => setArchived('tasks', el.dataset.id, false),
-  'file-dl-one': (el) => { const f = S.task_files.find((x) => x.id === el.dataset.id); if (f) downloadFiles([f]); },
-  'file-dl-sel': (el) => { const form = el.closest('form'), ids = [...form.querySelectorAll('.fsel:checked')].map((i) => i.value); downloadFiles(S.task_files.filter((f) => ids.includes(f.id)), zipNameFor(form)); },
-  'file-dl-all': (el) => { const form = el.closest('form'), ids = [...form.querySelectorAll('.fchip.saved')].map((c) => c.dataset.fid); downloadFiles(S.task_files.filter((f) => ids.includes(f.id)), zipNameFor(form)); },
+  'file-dl-one': (el) => { const f = allFiles().find((x) => x.id === el.dataset.id); if (f) downloadFiles([f]); },
+  'file-dl-sel': (el) => { const form = el.closest('form'), ids = [...form.querySelectorAll('.fsel:checked')].map((i) => i.value); downloadFiles(allFiles().filter((f) => ids.includes(f.id)), zipNameFor(form)); },
+  'file-dl-all': (el) => { const form = el.closest('form'), ids = [...form.querySelectorAll('.fchip.saved')].map((c) => c.dataset.fid); downloadFiles(allFiles().filter((f) => ids.includes(f.id)), zipNameFor(form)); },
   'file-unqueue': (el) => { const f = el.closest('form'); f._queue.splice(Number(el.dataset.i), 1); f._drawQueue(); },
   'ev-open': (el) => eventSheet(findAny('events', el.dataset.id)),
   'ev-archive': (el) => setArchived('events', el.dataset.id, true),
@@ -1962,6 +2030,11 @@ const H = {
   'log-who': (el) => { S.ui.logWho = el.dataset.v; render(); },
   'eye-item': (el) => { const q = S.ai_questions.find((x) => x.id === el.dataset.q); const it = q?.items?.[Number(el.dataset.i)]; if (it) taskSheet(null, { title: it.title, details: it.detail || '', due: '', owner: isCEO() ? 'ceo' : 'ea' }); },
   'ask-chip': (el) => { const ta = $('#askq'); if (ta) { ta.value = el.dataset.v; ta.focus(); } },
+  'remind-set': async (el) => {
+    const m = Number(el.dataset.v);
+    try { const r = await api.update('profiles', S.profile.id, { remind_min: m }); Object.assign(S.profile, r); upsert(S.profiles, r); render(); toast(m ? T(`سيصلك التذكير قبل الموعد ${leadText(m, true)}.`, `You'll be reminded ${leadText(m)} before.`) : T('أُوقف التذكير قبل الموعد.', 'Reminders are off.'), { icon: 'clock' }); }
+    catch (e) { console.error(e); toast(T('تعذّر الحفظ. أعد المحاولة.', "Couldn't save. Try again."), { icon: 'alert' }); }
+  },
   'members-refresh': async () => { await refreshMembers(); toast(T('حُدّثت القائمة.', 'List updated.'), { icon: 'check' }); },
   'logout': async () => { if (DEMO) { location.href = location.pathname; return; } S.leaving = true; await sb.auth.signOut(); location.hash = ''; location.reload(); },
 };

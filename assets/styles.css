@@ -698,3 +698,11 @@ a.fchip[href]:hover{border-color:var(--gold)}
 .t-hist li time{grid-row:1;grid-column:2;color:var(--sand-dim);font-size:12px;white-space:nowrap}
 .t-hist li.dim{display:block}
 #pass-panel .form{gap:12px}
+
+/* v18: recurring tasks, reminder lead, files on request cards */
+.rep-tag{display:inline-flex;align-items:center;gap:4px;color:var(--gold-hi)}
+.rep-tag svg{width:13px;height:13px}
+.field .hint{display:block;margin-top:6px;font-size:12.5px}
+.seg-wrap{flex-wrap:wrap;height:auto}
+.card-files{margin-top:10px}
+.card-files .fsel{display:none}
