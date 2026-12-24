@@ -6,6 +6,7 @@ const CONFIG = {
 const TZ = 'Asia/Riyadh';
 const params = new URLSearchParams(location.search);
 const DEMO = params.has('demo');
+const VERSION = 17; // the same number as ?v= in index.html and V in sw.js
 
 /* ------------------------------------------------------------------ language */
 let LANG = (() => { try { return localStorage.getItem('lang') === 'en' ? 'en' : 'ar'; } catch (e) { return 'ar'; } })();
@@ -339,6 +340,7 @@ function sbApi() {
     },
     async fileUrls(paths) { const r = await sb.storage.from('task-files').createSignedUrls(paths, 3600); if (r.error) throw r.error; return r.data.map((x) => x.signedUrl); },
     async log(task_id, action, note = null) { await sb.from('task_log').insert({ task_id, action, note }); },
+    async logs(taskId) { return chk(await sb.from('task_log').select('action,note,by,at').eq('task_id', taskId).order('at', { ascending: false }).limit(300)); },
     async readAll() { mut++; try { await sb.from('notifications').update({ read_at: nowISO() }).is('read_at', null).eq('recipient', S.profile.id); } finally { mut++; } },
     async rpc(name, args) { return chk(await sb.rpc(name, args)); },
   };
@@ -355,6 +357,7 @@ function demoApi() {
   ] : [];
   const demoEyes = demoEyesSeed(db);
   db.email_alerts = demoEyes.alerts; db.ai_questions = demoEyes.questions; db.task_files = []; const blobs = {};
+  db.task_log = db.tasks.flatMap((t) => [{ task_id: t.id, action: 'create', note: null, by: 'u-ea', at: new Date(Date.now() - 3 * 864e5).toISOString() }, ...(t.postpone_count ? [{ task_id: t.id, action: 'tomorrow', note: null, by: 'u-ceo', at: new Date(Date.now() - 864e5).toISOString() }] : []), ...(t.done_at ? [{ task_id: t.id, action: 'done', note: null, by: 'u-ceo', at: t.done_at }] : [])]);
   const demoMembers = () => ({
     members: db.profiles.filter((p) => !p.removed_at).map((p) => ({ id: p.id, email: p.email, role: p.role, name: p.full_name, name_en: p.name_en, joined_at: new Date(Date.now() - 2 * 864e5).toISOString(), last_sign_in_at: new Date(Date.now() - 3 * 864e5).toISOString(), last_seen_at: p.role === 'ceo' ? nowISO() : new Date(Date.now() - 43 * 6e4).toISOString() })),
     invites: demoInv.map((x) => ({ ...x })),
@@ -365,7 +368,8 @@ function demoApi() {
     async update(t, id, patch) { const r = db[t].find((x) => x.id === id); Object.assign(r, patch); if (t === 'approvals' && patch.status) r.decided_at = nowISO(); return { ...r }; },
     async upload(taskId, file) { const path = `${taskId}/${uid()}.${fileExt(file.name)}`; blobs[path] = URL.createObjectURL(file); const r = { id: uid(), task_id: taskId, path, name: file.name, mime: fileMime(file), size: file.size, uploaded_by: me.id, created_at: nowISO() }; db.task_files.push(r); return { ...r }; },
     async fileUrls(paths) { return paths.map((x) => blobs[x] || ''); },
-    async log() {},
+    async log(task_id, action, note = null) { db.task_log.push({ task_id, action, note, by: me.id, at: nowISO() }); },
+    async logs(taskId) { return db.task_log.filter((l) => l.task_id === taskId).map((l) => ({ ...l })).reverse(); },
     async readAll() { db.notifications.forEach((n) => { if (n.recipient === me.id) n.read_at = n.read_at || nowISO(); }); },
     async rpc(name, a = {}) {
       if (name === 'list_members') return demoMembers();
@@ -527,7 +531,48 @@ async function leave(why) {
   if (why === 'removed') { try { await sb.auth.signOut({ scope: 'local' }); } catch (e) { /* ignore */ } }
   location.hash = ''; location.reload();
 }
-window.addEventListener('online', () => resync(true));
+window.addEventListener('online', () => { resync(true); checkVersion(true); });
+
+/* ------------------------------------------------------------------ a new version was published */
+let newVersion = 0, lastVerCheck = 0, lastActive = Date.now(), updTimer = 0;
+['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach((ev) => window.addEventListener(ev, () => { lastActive = Date.now(); }, { passive: true }));
+async function checkVersion(force = false) {
+  if (DEMO || newVersion || navigator.onLine === false || (!force && Date.now() - lastVerCheck < 4 * 60000)) return;
+  lastVerCheck = Date.now();
+  try {
+    const html = await fetch('index.html?ts=' + Date.now(), { cache: 'no-store' }).then((r) => (r.ok ? r.text() : ''));
+    const m = html.match(/app\.js\?v=(\d+)/);
+    if (!m || Number(m[1]) <= VERSION) return;
+    newVersion = Number(m[1]);
+    showUpdateBar();
+    clearInterval(updTimer); updTimer = setInterval(autoUpdate, 20000); autoUpdate();
+  } catch (e) { /* offline: the next check tries again */ }
+}
+function showUpdateBar() {
+  if (!newVersion || $('#update-bar')) return;
+  const el = document.createElement('div'); el.id = 'update-bar'; el.className = 'update-bar'; el.setAttribute('role', 'status');
+  el.innerHTML = `${ic('refresh')}<span>${T('يوجد تحديث جديد للمكتب', 'A new version of the office is ready')}</span><button class="btn btn-gold btn-sm" type="button" data-act="update-now">${T('حدّث الآن', 'Update now')}</button>`;
+  document.body.appendChild(el);
+}
+// text typed in the page itself and not sent yet (passwords aside: a password manager may fill those by itself)
+const pageDirty = () => { const app = $('#app'); if (!S.profile || !app) return false; const k = keepUI(app); return Object.keys(k.vals).some((id) => { const el = document.getElementById(id); return el && el.type !== 'password'; }); };
+// the page updates itself only when nothing would be lost: no open form, nothing typed, and nobody using it right now
+function autoUpdate() {
+  if (!newVersion || sheetEl || typingNow() || pageDirty()) return;
+  let tried = 0; try { const [v, t] = (sessionStorage.getItem('upd') || '').split(':'); if (Number(v) === newVersion) tried = Number(t) || 0; } catch (e) { /* ignore */ }
+  if (tried && Date.now() - tried < 15 * 60000) return; // reloaded for this version a moment ago and still old: wait; the button still works
+  if (document.visibilityState === 'hidden' || Date.now() - lastActive > 90000) applyUpdate();
+}
+function applyUpdate() {
+  if (!newVersion) return;
+  S.leaving = true;
+  try { sessionStorage.setItem('upd', newVersion + ':' + Date.now()); } catch (e) { /* ignore */ }
+  const go = () => location.replace(location.pathname + '?u=' + newVersion + location.hash);
+  const reg = navigator.serviceWorker && navigator.serviceWorker.getRegistration ? navigator.serviceWorker.getRegistration() : Promise.resolve(null);
+  reg.then((r) => (r ? r.update() : null)).catch(() => {}).then(go);
+}
+// leaving the page with unsaved text: the browser asks first
+window.addEventListener('beforeunload', (e) => { if (!S.leaving && S.profile && (sheetDirty() || pageDirty())) { e.preventDefault(); e.returnValue = ''; } });
 function demoVisits() {
   const now = Date.now(), m = 60000, ea = (S.profiles.find((p) => p.role === 'ea') || {}).id, ceo = S.profile?.id;
   const v = (u, startAgoMin, lenMin, device) => ({ user_id: u, started_at: new Date(now - startAgoMin * m).toISOString(), last_ping_at: new Date(now - (startAgoMin - lenMin) * m).toISOString(), device });
@@ -568,6 +613,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }
   heartbeat();
   if (hiddenAt && Date.now() - hiddenAt > 90000) resync(true);
+  checkVersion();
 });
 const VISIT_COLS = 'user_id,started_at,last_ping_at,device';
 // the full users picture: on opening Settings, on Refresh, and after an invite or a removal
@@ -1189,6 +1235,20 @@ function nextRunISO() {
   return null;
 }
 const nextRunText = () => whenText(nextRunISO());
+// the hourly answers run leaves its minute in ai_state.note; if it has not run for 3 hours it is taken as off
+function answerMinute() {
+  try { const n = JSON.parse((S.ai_state && S.ai_state.note) || 'null'), m = n ? Number(n.answer_minute) : NaN, last = n && n.answers_last_run ? new Date(n.answers_last_run).getTime() : 0; return Number.isInteger(m) && m >= 0 && m < 60 && Date.now() - last < 3 * 3600e3 ? m : null; } catch (e) { return null; }
+}
+// when the next answer can be expected: the next hourly answers run, or the next mail check, whichever is first
+function nextAnswerISO() {
+  const next = nextRunISO(), m = answerMinute();
+  if (m == null) return next;
+  const t = new Date(); t.setUTCSeconds(0, 0); if (t.getUTCMinutes() >= m) t.setUTCHours(t.getUTCHours() + 1); t.setUTCMinutes(m);
+  const hm = timeOf(t.toISOString()); // the two runs just before a mail check are skipped: the mail check answers then
+  const iso = (hm >= '06:45' && hm <= '07:10') || (hm >= '15:45' && hm <= '16:10') ? new Date(t.getTime() + 30 * 60000).toISOString() : t.toISOString();
+  return next && new Date(next) < new Date(iso) ? next : iso;
+}
+const nextAnswerText = () => whenText(nextAnswerISO());
 // Gmail opens a thread only by its hex id; turn 'thread-f:<decimal>' links into '#all/<hex>'
 const mailUrl = (u) => { const m = (u || '').match(/#all\/thread-f:(\d+)/); if (!m) return u || ''; try { return u.replace(/#all\/thread-f:\d+.*$/, '#all/' + BigInt(m[1]).toString(16)); } catch (e) { return u; } };
 const alertLink = (a) => (isCEO() ? safeUrl(mailUrl(S.email_links['a:' + a.id] || a.open_url)) : '');
@@ -1199,7 +1259,7 @@ function openFromAlert(a, to) {
   if (to === 'today' || to === 'tasks') taskSheet(null, { title, details, due: to === 'today' ? todayKey() : '', owner: isCEO() ? 'ceo' : 'ea', priority: a.level === 'critical' ? 'urgent' : 'high' });
   else if (to === 'calendar') eventSheet(null, todayKey(), { title, notes: details });
   else approvalSheet(null, { title, details, urgency: a.level === 'critical' ? 'urgent' : 'normal' });
-  const form = sheetEl?.querySelector('form'); if (form) { form.dataset.alert = a.id; form.dataset.to = to; }
+  const form = sheetEl?.querySelector('form'); if (form && !form.dataset.id && form.querySelector('[name=title]')?.value === title) { form.dataset.alert = a.id; form.dataset.to = to; }
 }
 const MOVE_TO = () => [['today', 'sun', T('اليوم', 'Today')], ['tasks', 'list', T('المهام', 'Tasks')], ['calendar', 'cal', T('التقويم', 'Calendar')], ['approvals', 'stamp', T('الموافقات', 'Approvals')]];
 function alertCardHTML(a) {
@@ -1223,9 +1283,9 @@ function askPanelHTML() {
   const thread = qs.map((q) => `<div class="q"><small>${esc(who(q.asked_by))} — ${esc(whenText(q.created_at))}</small><span dir="auto">${esc(q.question)}</span></div>
     ${q.status === 'answered' ? `<div class="a"><small>${T('كلود', 'Claude')} — ${esc(whenText(q.answered_at))}</small><div dir="auto" class="a-txt">${esc(q.answer || '')}</div>${(q.items || []).length ? `<ol>${q.items.map((it, i) => `<li><span dir="auto">${esc(it.title)}${it.detail ? ` (${esc(it.detail)})` : ''}</span>${itemLink(q, it, i) ? ` <a href="${esc(itemLink(q, it, i))}" target="_blank" rel="noopener">${T('فتح', 'Open')}</a>` : ''} <button class="link-btn" data-act="eye-item" data-q="${q.id}" data-i="${i}">${T('انقلها لمهمة', 'Make it a task')}</button></li>`).join('')}</ol>` : ''}</div>`
       : q.status === 'failed' ? `<div class="a dim">${T('تعذّر الرد على هذا السؤال. اكتبه مرة أخرى.', "Claude couldn't answer this one. Ask again.")}</div>`
-      : `<div class="a pending">${T('بانتظار الفحص القادم ', 'Waiting for the next check, ')}${esc(nextRunText())}</div>`}`).join('');
+      : `<div class="a pending">${T('بانتظار الرد. أقرب موعد ', 'Waiting for the answer. Next run ')}${esc(nextAnswerText())}</div>`}`).join('');
   const boxes = (S.ai_state?.mailboxes || []).map((b) => `<div class="bx"><div><b>${esc(isAr() ? b.label : b.label_en || b.label)}</b><span class="ltr">${esc(b.email)}</span></div><span class="st ${b.status === 'connected' ? 'ok' : b.status === 'error' ? 'bad' : 'wait'}">${b.status === 'connected' ? T('متصل', 'Connected') : b.status === 'error' ? T('تعذّر فحصه آخر مرة', 'Failed at the last check') : T('بانتظار الربط', 'Not linked yet')}</span></div>`).join('');
-  return `<section class="ask"><h2>${ic('spark')}${T('اسأل كلود عن بريدك', 'Ask Claude about your email')}</h2><p class="note">${T('يقرأ كلود كل صناديقك ويرد هنا في الفحص القادم ', 'Claude reads all your mailboxes and answers here at the next check, ')}${esc(nextRunText())}.</p>
+  return `<section class="ask"><h2>${ic('spark')}${T('اسأل كلود عن بريدك', 'Ask Claude about your email')}</h2><p class="note">${answerMinute() == null ? T('يقرأ كلود كل صناديقك ويرد هنا في الفحص القادم ', 'Claude reads all your mailboxes and answers here at the next check, ') : T('يقرأ كلود كل صناديقك ويرد هنا خلال ساعة تقريباً. أقرب موعد ', 'Claude reads all your mailboxes and answers here within about an hour. Next run ')}${esc(nextAnswerText())}.</p>
     <form class="form" data-form="ask"><textarea class="textarea" id="askq" name="question" dir="auto" maxlength="2000" placeholder="${T('مثال: راجع بريد آخر شهرين وأعطني ما ينتظر ردي', 'e.g. Review the last two months and list what is waiting for my reply')}"></textarea>
     <div class="qchips">${chips.map((c) => `<button type="button" data-act="ask-chip" data-v="${esc(c)}">${esc(c)}</button>`).join('')}</div><p class="err" data-err></p>
     <button class="btn btn-gold btn-block" type="submit">${ic('send')}${T('أرسل السؤال', 'Send question')}</button></form>
@@ -1305,6 +1365,7 @@ async function savePhoto(file) {
 }
 document.addEventListener('change', (e) => { if (e.target && e.target.id === 'pf-file') { savePhoto(e.target.files?.[0]); e.target.value = ''; } });
 
+const pwField = (id, name, ac, label, min = true) => `<div class="field"><label for="${id}">${label}</label><div class="pw-wrap"><input class="input ltr-field" id="${id}" name="${name}" type="password" required ${min ? 'minlength="8"' : ''} autocomplete="${ac}"><button type="button" data-pw aria-label="${T('إظهار كلمة المرور', 'Show password')}">${ic('eye')}</button></div></div>`;
 function viewSettings() {
   const sOn = Sound.enabled();
   return `<h1 class="page-title">${T('الإعدادات', 'Settings')}</h1><p class="page-sub">${T('اللغة، والتنبيه الصوتي، والحساب، والجهات.', 'Language, alert sound, account and companies.')}</p>
@@ -1336,6 +1397,15 @@ function viewSettings() {
             <div class="field"><span class="lbl">${T('البريد', 'Email')}</span><div class="input ltr-field" style="color:var(--sand)">${esc(S.profile.email)}</div></div>
             <div class="form-actions"><button class="btn btn-line" type="submit">${T('حفظ الاسم', 'Save name')}</button><button class="btn btn-ghost" type="button" data-act="logout">${ic('out')}${T('تسجيل الخروج', 'Sign out')}</button></div>
           </form></section>
+        ${DEMO ? '' : `<section class="panel" id="pass-panel"><div class="panel-head"><h2 class="h-section">${T('كلمة المرور', 'Password')}</h2></div>
+          <form class="form" data-form="pass">
+            ${pwField('pw-cur', 'cur', 'current-password', T('كلمة المرور الحالية', 'Current password'), false)}
+            ${pwField('pw-new', 'new', 'new-password', T('كلمة المرور الجديدة (8 أحرف أو أكثر)', 'New password (8+ characters)'))}
+            ${pwField('pw-new2', 'new2', 'new-password', T('أعد كتابة الجديدة', 'Repeat the new password'))}
+            <p class="err" data-err></p>
+            <div class="form-actions"><button class="btn btn-line" type="submit">${T('تغيير كلمة المرور', 'Change password')}</button></div>
+            <p class="dim" style="margin:0;font-size:13px">${T('بعد التغيير يُسجَّل الخروج من أجهزتك الأخرى، وتبقى داخلاً على هذا الجهاز.', 'After the change your other devices are signed out; you stay signed in on this one.')}</p>
+          </form></section>`}
         ${isCEO() ? usersPanelHTML() : ''}
         <section class="panel"><div class="panel-head"><h2 class="h-section">${T('على شاشة الجوال', 'On your phone')}</h2></div>
           <p class="muted" style="margin:0;font-size:14px">${T('في آيفون: افتح الموقع في سفاري، اضغط زر المشاركة، ثم «إضافة إلى الشاشة الرئيسية». في أندرويد: من قائمة كروم اختر «إضافة إلى الشاشة الرئيسية». بعدها يفتح المكتب كتطبيق مستقل.', 'On iPhone: open the site in Safari, tap Share, then “Add to Home Screen”. On Android: in the Chrome menu choose “Add to Home screen”. The office then opens like an app.')}</p></section>
@@ -1345,7 +1415,22 @@ function viewSettings() {
 
 /* ------------------------------------------------------------------ sheets */
 let sheetEl = null;
+// what the form in a sheet holds right now; compared with what it held when it opened
+const sheetSnap = (root) => { const f = root.querySelector('form'); return f ? JSON.stringify([...new FormData(f).entries()].filter(([, v]) => typeof v === 'string')) : ''; };
+const sheetDirty = () => { if (!sheetEl) return false; const f = sheetEl.querySelector('form'); return sheetSnap(sheetEl) !== sheetEl._snap || !!(f && f._queue && f._queue.length); };
+// closing by the X, a click outside or Escape: with unsaved text, ask first
+function requestClose() {
+  if (!sheetEl) return;
+  if (!sheetDirty()) return closeSheet();
+  if (sheetEl.querySelector('.sheet-guard')) return;
+  const g = document.createElement('div'); g.className = 'sheet-guard'; g.setAttribute('role', 'alertdialog');
+  g.innerHTML = `<p>${T('كتبت شيئاً لم يُحفظ بعد. هل تغلق النموذج؟', "You've written something that isn't saved yet. Close the form?")}</p><div class="guard-actions"><button class="btn btn-gold" type="button" data-act="guard-stay">${T('متابعة الكتابة', 'Keep writing')}</button><button class="btn btn-ghost" type="button" data-act="guard-leave">${T('إغلاق دون حفظ', 'Close without saving')}</button></div>`;
+  sheetEl.querySelector('.sheet').appendChild(g);
+  g.scrollIntoView({ block: 'nearest' });
+  g.querySelector('[data-act=guard-stay]').focus({ preventScroll: true });
+}
 function openSheet(title, body, onMount) {
+  if (sheetDirty()) { requestClose(); return false; } // a form with unsaved text stays until its owner decides
   closeSheet();
   const wrap = document.createElement('div');
   wrap.innerHTML = `<div class="scrim" data-act="sheet-close"></div><div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="sheet-head"><h3>${esc(title)}</h3><button class="icon-btn" data-act="sheet-close" aria-label="${T('إغلاق', 'Close')}">${ic('x')}</button></div>${body}</div>`;
@@ -1353,11 +1438,13 @@ function openSheet(title, body, onMount) {
   sheetEl = wrap;
   document.body.style.overflow = 'hidden';
   onMount?.(wrap.querySelector('.sheet'));
+  wrap._snap = sheetSnap(wrap);
   const first = wrap.querySelector('input:not([type=hidden]),textarea');
   if (first && matchMedia('(min-width:760px)').matches) setTimeout(() => first.focus(), 60);
+  return true;
 }
 function closeSheet() { if (sheetEl) { sheetEl.remove(); sheetEl = null; document.body.style.overflow = ''; } }
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeSheet(); if (S.ui.notifOpen) toggleNotif(false); } });
+document.addEventListener('keydown', (e) => { if (e.key !== 'Escape') return; if (sheetEl) requestClose(); else if (S.ui.notifOpen) toggleNotif(false); });
 
 const pickHTML = (name, opts, val) => `<div class="pick" data-pick="${name}"><input type="hidden" name="${name}" value="${esc(val ?? '')}">${opts.map(([v, l, c]) => `<button type="button" class="${String(v) === String(val ?? '') ? 'on' : ''}" data-v="${esc(v)}" ${c ? `style="--c:${esc(c)}"` : ''}>${c ? '<span class="cdot"></span>' : ''}${esc(l)}</button>`).join('')}</div>`;
 function formData(form) { const o = {}; new FormData(form).forEach((v, k) => (o[k] = typeof v === 'string' ? v.trim() : v)); return o; }
@@ -1387,8 +1474,10 @@ function taskSheet(t = null, preset = {}) {
     <p class="err" data-err></p>
     <div class="form-actions"><button class="btn btn-gold" type="submit">${t ? T('حفظ التعديلات', 'Save changes') : T('إضافة المهمة', 'Add task')}</button>${t ? (t.archived_at ? `<button class="btn btn-ghost" type="button" data-act="task-restore" data-id="${t.id}">${ic('restore')}${T('استرجاع', 'Restore')}</button>` : `<button class="btn btn-ghost" type="button" data-act="task-archive" data-id="${t.id}">${ic('archive')}${T('أرشفة', 'Archive')}</button>`) : ''}</div>
     ${t && t.postpone_count ? `<p class="dim" style="margin:0;font-size:13px">${T('أُجّلت ', 'Postponed ')}${N(t.postpone_count, ['', 'مرة واحدة', 'مرتين', 'مرات', 'مرة'], ['', 'once', 'times'])}.</p>` : ''}
+    ${t ? `<details class="t-hist"><summary>${ic('history')}${T('سجل المهمة', 'Task history')}<span class="hc"></span></summary><ol data-hist><li class="dim">${T('جارٍ التحميل…', 'Loading…')}</li></ol></details>` : ''}
   </form>`, (el) => {
     const form = el.querySelector('form');
+    if (t) { loadHistory(t.id, el.querySelector('[data-hist]')); el.querySelector('.t-hist').addEventListener('toggle', (e) => { if (e.target.open) e.target.scrollIntoView({ block: 'end', behavior: 'smooth' }); }); }
     form.querySelector('[data-pick="_q"]').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) form.due_date.value = b.dataset.v; });
     form.dataset.id = t?.id || '';
     const box = form.querySelector('[data-files]'), input = form.querySelector('#tfile');
@@ -1402,6 +1491,18 @@ function taskSheet(t = null, preset = {}) {
     box.addEventListener('change', (e) => { if (e.target.classList.contains('fsel')) drawFileBar(form); });
     signLinks(box); drawFileBar(form);
   });
+}
+// who did what to a task, and when (newest first)
+const HIST = () => ({ create: T('أُنشئت المهمة', 'Created'), edit: T('عُدّلت', 'Edited'), done: T('أُنجزت', 'Completed'), reopen: T('أُعيد فتحها', 'Reopened'), start: T('بدأ العمل عليها', 'Started'), tomorrow: T('أُجّلت للغد', 'Moved to tomorrow'), archive: T('نُقلت إلى الأرشيف', 'Archived'), restore: T('أُعيدت من الأرشيف', 'Restored'), file: T('أُرفق ملف', 'File attached') });
+async function loadHistory(taskId, box) {
+  if (!box) return;
+  try {
+    const rows = await api.logs(taskId);
+    if (!box.isConnected) return;
+    const who = (id) => { const u = S.profiles.find((x) => x.id === id); return u ? (u.id === S.profile.id ? T('أنت', 'You') : displayName(u) || u.email) : T('مستخدم سابق', 'Former user'); };
+    box.innerHTML = rows.length ? rows.map((l) => `<li><b>${esc(HIST()[l.action] || l.action)}</b>${l.note ? `<span class="hn" dir="auto">${esc(l.note)}</span>` : ''}<span class="hw">${esc(who(l.by))}</span><time>${esc(fmtStamp(l.at))}</time></li>`).join('') : `<li class="dim">${T('لا يوجد سجل لهذه المهمة بعد.', 'No history for this task yet.')}</li>`;
+    const c = box.closest('details').querySelector('.hc'); if (c) c.textContent = rows.length ? ` (${rows.length})` : '';
+  } catch (e) { console.error(e); if (box.isConnected) box.innerHTML = `<li class="dim">${T('تعذّر تحميل السجل. أغلق المهمة وافتحها من جديد.', "Couldn't load the history. Close the task and open it again.")}</li>`; }
 }
 // one attachment: a link once signed; a queued file (not uploaded yet) can be taken off the list
 function fileChip(f, qi = -1) {
@@ -1453,7 +1554,7 @@ async function uploadFiles(taskId, files, box) {
   for (const file of files) {
     let ph = null;
     if (box) { ph = document.createElement('span'); ph.className = 'fchip busy'; ph.innerHTML = `${ic('clip')}<span class="fname" dir="auto">${esc(file.name)}</span><small>${T('جارٍ الرفع…', 'Uploading…')}</small>`; box.appendChild(ph); }
-    try { const r = await api.upload(taskId, file); upsert(S.task_files, r); n++; if (ph) ph.outerHTML = fileChip(r); }
+    try { const r = await api.upload(taskId, file); upsert(S.task_files, r); n++; if (ph) ph.outerHTML = fileChip(r); Promise.resolve(api.log(taskId, 'file', file.name.slice(0, 200))).catch(() => {}); }
     catch (e) { console.error(e); ph?.remove(); toast(T(`تعذّر رفع ${file.name}. أعد المحاولة.`, `Couldn't upload ${file.name}. Try again.`), { icon: 'alert' }); }
   }
   if (box) { signLinks(box); drawFileBar(box.closest('form')); if (n) toast(T(n === 1 ? 'أُرفق الملف بالمهمة.' : `أُرفقت ${n} ملفات بالمهمة.`, n === 1 ? 'File attached to the task.' : `${n} files attached to the task.`), { icon: 'clip' }); }
@@ -1464,8 +1565,9 @@ async function setArchived(t, id, on) {
   if (!findAny(t, id)) return;
   try {
     place(t, await api.update(t, id, { archived_at: on ? nowISO() : null })); closeSheet(); render();
+    if (t === 'tasks') Promise.resolve(api.log(id, on ? 'archive' : 'restore')).catch(() => {});
     const msg = { tasks: [T('نُقلت المهمة إلى الأرشيف.', 'Task moved to the archive.'), T('أُعيدت المهمة من الأرشيف.', 'Task restored.')], events: [T('أُلغي الموعد، ويبقى ظاهراً كملغى في يومه.', 'Event cancelled; it stays on its day, marked cancelled.'), T('أُعيد الموعد.', 'Event restored.')], approvals: [T('نُقل الطلب إلى الأرشيف.', 'Request moved to the archive.'), T('أُعيد الطلب من الأرشيف.', 'Request restored.')] }[t][on ? 0 : 1];
-    toast(msg, { icon: on ? 'archive' : 'restore', undo: async () => { try { place(t, await api.update(t, id, { archived_at: on ? null : nowISO() })); render(); } catch (e) { /* ignore */ } } });
+    toast(msg, { icon: on ? 'archive' : 'restore', undo: async () => { try { place(t, await api.update(t, id, { archived_at: on ? null : nowISO() })); render(); if (t === 'tasks') Promise.resolve(api.log(id, on ? 'restore' : 'archive')).catch(() => {}); } catch (e) { /* ignore */ } } });
   } catch (e) { console.error(e); toast(T('تعذّر الحفظ. أعد المحاولة.', "Couldn't save. Try again."), { icon: 'alert' }); }
 }
 function eventSheet(e = null, date, preset = {}) {
@@ -1659,7 +1761,7 @@ async function submitForm(form) {
       if (!v.question || v.question.length < 2) throw new UserError(T('اكتب سؤالك لكلود.', 'Write your question for Claude.'));
       const q = await api.insert('ai_questions', { question: v.question });
       upsert(S.ai_questions, q); S.ai_questions.sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
-      toast(T(`وصل سؤالك. يرد كلود في الفحص القادم ${nextRunText()}.`, `Question sent. Claude answers at the next check, ${nextRunText()}.`), { icon: 'check' });
+      toast(T(`وصل سؤالك. أقرب موعد لرد كلود ${nextAnswerText()}.`, `Question sent. Claude's next answer run is ${nextAnswerText()}.`), { icon: 'check' });
       form.reset(); render(); return;
     } else if (kind === 'report') {
       const row = { summary: v.summary || null, accomplished: v.accomplished || null, pending: v.pending || null, blockers: v.blockers || null, mood: v.mood || 'good' };
@@ -1677,6 +1779,16 @@ async function submitForm(form) {
     } else if (kind === 'profile') {
       const r = await api.update('profiles', S.profile.id, { full_name: v.full_name || null, name_en: v.name_en || null });
       Object.assign(S.profile, r); upsert(S.profiles, r); toast(T('حُفظ الاسم.', 'Name saved.'), { icon: 'check' }); form.reset(); render(); return;
+    } else if (kind === 'pass') {
+      if ((v.new || '').length < 8) throw new UserError(T('كلمة المرور الجديدة 8 أحرف على الأقل.', 'The new password must be at least 8 characters.'));
+      if (v.new !== v.new2) throw new UserError(T('كلمتا المرور الجديدتان غير متطابقتين.', "The two new passwords don't match."));
+      if (v.new === v.cur) throw new UserError(T('اختر كلمة مرور مختلفة عن الحالية.', 'Choose a password different from the current one.'));
+      const a = await sb.auth.signInWithPassword({ email: S.profile.email, password: v.cur });
+      if (a.error) throw new UserError(/invalid login/i.test(a.error.message || '') ? T('كلمة المرور الحالية غير صحيحة.', 'The current password is wrong.') : authErr(a.error));
+      const u = await sb.auth.updateUser({ password: v.new });
+      if (u.error) throw new UserError(authErr(u.error));
+      try { await sb.auth.signOut({ scope: 'others' }); } catch (ex) { /* the change itself is done */ }
+      form.reset(); toast(T('غُيّرت كلمة المرور، وسُجّل الخروج من الأجهزة الأخرى.', 'Password changed; other devices were signed out.'), { icon: 'check' }); render(); return;
     } else if (kind === 'ea') {
       if (!/^\S+@\S+\.\S+$/.test(v.email || '')) throw new UserError(T('اكتب بريداً إلكترونياً صحيحاً.', 'Enter a valid email address.'));
       let r;
@@ -1736,6 +1848,7 @@ function renderNotifPanel() {
   if (top) el.scrollTop = top;
 }
 function openLink(link) {
+  if (sheetDirty()) { if (S.ui.notifOpen) toggleNotif(false); return requestClose(); } // a form with unsaved text is open: decide about it first
   link = link || '';
   const [type, id] = link.split(':');
   toggleNotif(false);
@@ -1771,7 +1884,10 @@ function setLang(l) {
   if (S.profile) render(); else renderAuth(S.ui.authMode || 'login');
 }
 const H = {
-  'sheet-close': () => closeSheet(),
+  'sheet-close': () => requestClose(),
+  'guard-stay': () => { const g = sheetEl && sheetEl.querySelector('.sheet-guard'); if (g) g.remove(); },
+  'guard-leave': () => closeSheet(),
+  'update-now': () => { if (sheetDirty() || pageDirty()) return toast(T('احفظ ما كتبته أولاً، ثم اضغط «حدّث الآن».', 'Save what you wrote first, then press Update now.'), { icon: 'alert' }); applyUpdate(); },
   'quick-add': () => quickAdd(),
   'lang': () => setLang(isAr() ? 'en' : 'ar'),
   'lang-set': (el) => setLang(el.dataset.v),
@@ -1856,6 +1972,8 @@ document.addEventListener('click', (e) => {
     const inp = box.querySelector('input[type=hidden]'); if (inp) inp.value = pick.dataset.v;
     return;
   }
+  const eye = e.target.closest('[data-pw]');
+  if (eye && !eye.closest('form[data-auth]')) { const i = eye.previousElementSibling; i.type = i.type === 'password' ? 'text' : 'password'; eye.innerHTML = ic(i.type === 'password' ? 'eye' : 'eyeOff'); return; }
   const el = e.target.closest('[data-act]');
   if (el && H[el.dataset.act]) {
     if (el.tagName === 'A') e.preventDefault();
@@ -1870,7 +1988,7 @@ document.addEventListener('input', (e) => {
   if (e.target.id === 'taskSearch') { S.ui.filter.q = e.target.value; const g = $('#taskGroups'); if (g) g.innerHTML = taskGroupsHTML(); }
   if (e.target.name === 'due_date') { const q = e.target.form?.querySelector('[data-pick="_q"]'); q?.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === e.target.value)); }
 });
-window.addEventListener('hashchange', () => { closeSheet(); render(); window.scrollTo(0, 0); if (route().id === 'settings') refreshMembers(); });
+window.addEventListener('hashchange', () => { if (!sheetDirty()) closeSheet(); render(); window.scrollTo(0, 0); if (route().id === 'settings') refreshMembers(); });
 
 /* ------------------------------------------------------------------ auth */
 function authErr(e) {
@@ -1952,7 +2070,7 @@ async function enter(session) {
   try { await loadData(); }
   catch (e) { console.error(e); return renderAuth('login', T('تعذّر تحميل بيانات المكتب. أعد المحاولة.', "Couldn't load the office data. Try again.")); }
   if (!S.profile) { await sb.auth.signOut(); return renderAuth('login', T('هذا الحساب غير مصرّح له بدخول المكتب.', 'This account is not allowed into the office.')); }
-  if (params.has('invite')) history.replaceState(null, '', location.pathname + location.hash);
+  if (params.has('invite') || params.has('u')) history.replaceState(null, '', location.pathname + location.hash);
   subscribe();
   start();
 }
@@ -1967,7 +2085,8 @@ function start() {
     setTimeout(startReview, 900);
   }
   // every 5 minutes: refresh the labels; every half hour a light catch-up in case a live change was missed
-  setInterval(() => { if (document.visibilityState !== 'visible') return; if (Date.now() - lastSync > 30 * 60000) resync(true); else if (!sheetEl) softRender(); }, 5 * 60 * 1000);
+  setInterval(() => { checkVersion(); if (document.visibilityState !== 'visible') return; if (Date.now() - lastSync > 30 * 60000) resync(true); else if (!sheetEl) softRender(); }, 5 * 60 * 1000);
+  setTimeout(checkVersion, 20000);
   heartbeat(); setInterval(heartbeat, 60 * 1000);
   if (isCEO()) refreshMembers();
 }

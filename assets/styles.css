@@ -676,3 +676,25 @@ a.fchip[href]:hover{border-color:var(--gold)}
 .u-visits .vt{white-space:nowrap}
 .u-visits li b{font-weight:600}
 .u-visits li small{color:var(--sand)}
+
+/* v17: update notice, unsaved-text guard, task history, password panel */
+.update-bar{position:fixed;z-index:96;inset-inline:0;bottom:calc(92px + var(--safe-b));margin-inline:auto;width:max-content;max-width:calc(100vw - 24px);display:flex;align-items:center;gap:12px;padding:10px;padding-inline-start:16px;border-radius:999px;background:#2A231B;border:1px solid var(--line-gold);box-shadow:0 18px 40px -14px rgba(0,0,0,.85);font-size:14px;animation:fadein .3s both}
+.update-bar svg{width:17px;height:17px;color:var(--gold-hi);flex:none}
+.update-bar span{min-width:0}
+@media (min-width:760px){.update-bar{bottom:24px}}
+.sheet-guard{position:sticky;bottom:0;margin-top:14px;padding:14px 16px;border-radius:18px;background:#2E251B;border:1px solid var(--line-gold);box-shadow:0 -14px 30px -12px rgba(0,0,0,.75)}
+.sheet-guard p{margin:0 0 12px;font-size:14.5px;font-weight:500}
+.guard-actions{display:flex;flex-wrap:wrap;gap:10px}
+.guard-actions .btn{flex:1 1 150px}
+.t-hist{margin-top:4px;border-top:1px solid var(--line);padding-top:12px;font-size:13.5px}
+.t-hist summary{cursor:pointer;display:flex;align-items:center;gap:8px;color:var(--gold-hi);font-weight:500;list-style:none}
+.t-hist summary::-webkit-details-marker{display:none}
+.t-hist summary svg{width:16px;height:16px}
+.t-hist ol{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:6px;max-height:240px;overflow:auto}
+.t-hist li{display:grid;grid-template-columns:1fr auto;gap:2px 12px;align-items:baseline;padding:8px 10px;border-radius:10px;background:var(--basalt)}
+.t-hist li b{font-weight:600}
+.t-hist li .hn{grid-column:1 / -1;color:var(--sand);font-size:12.5px;overflow-wrap:anywhere}
+.t-hist li .hw{color:var(--sand);font-size:12.5px}
+.t-hist li time{grid-row:1;grid-column:2;color:var(--sand-dim);font-size:12px;white-space:nowrap}
+.t-hist li.dim{display:block}
+#pass-panel .form{gap:12px}
