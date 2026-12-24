@@ -6,7 +6,7 @@ const CONFIG = {
 const TZ = 'Asia/Riyadh';
 const params = new URLSearchParams(location.search);
 const DEMO = params.has('demo');
-const VERSION = 18; // the same number as ?v= in index.html and V in sw.js
+const VERSION = 19; // the same number as ?v= in index.html and V in sw.js
 
 /* ------------------------------------------------------------------ language */
 let LANG = (() => { try { return localStorage.getItem('lang') === 'en' ? 'en' : 'ar'; } catch (e) { return 'ar'; } })();
@@ -172,6 +172,11 @@ const fmtSize = (b) => (b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.m
 function upsert(list, row) { const i = list.findIndex((x) => x.id === row.id); if (i >= 0) list[i] = { ...list[i], ...row }; else list.push(row); }
 const PRI = { urgent: 0, high: 1, normal: 2, low: 3 };
 const leadText = (m, by = false) => (m === 60 ? T(by ? 'بساعة' : 'ساعة', '1 hour') : (by && isAr() ? 'بـ' : '') + N(m, ['', 'دقيقة', by ? 'دقيقتين' : 'دقيقتان', 'دقائق', 'دقيقة'], ['', '1 min', 'min']));
+// an appointment that came from Calendly: its time and guest are Calendly's; the notes, the company and the files are ours
+const isCal = (e) => !!e && e.source === 'calendly';
+const CAL_ACC = () => ({ seven: T('جبال سبعة', 'Seven Mountains'), master: T('ماستر جلوبال تريد', 'Master Global Trade') });
+const guestOf = (e) => e.guest_name || e.guest_email || e.title;
+const calLink = (e) => { const m = /^calendly:([0-9a-f-]{36})$/.exec(e.ext_key || ''); return m && e.booked_by !== 'us' ? `https://calendly.com/app/scheduled_events/user/me?period=${new Date(e.starts_at).getTime() > Date.now() ? 'upcoming' : 'past'}&uuid=${m[1]}` : ''; };
 const REPEAT = () => ({ daily: T('يومياً', 'Daily'), weekly: T('أسبوعياً', 'Weekly'), monthly: T('شهرياً', 'Monthly') });
 function sortTasks(a, b) {
   if (a.status === 'doing' && b.status !== 'doing') return -1;
@@ -421,7 +426,7 @@ function demoEyesSeed(db) {
       { id: 'q1', created_at: h(14), asked_by: ea?.id, question: 'راجع بريد آخر شهرين: ما رسائل العملاء التي لم نرد عليها؟', status: 'answered', answered_at: h(3),
         answer: 'وجدت 3 رسائل من عملاء بلا رد:', items: [{ title: 'شركة الأفق: طلب عرض سعر', detail: '6 ديسمبر' }, { title: 'مكتب الرواد: سؤال عن شروط الدفع', detail: '28 نوفمبر' }, { title: 'مؤسسة البيان: طلب موعد اجتماع', detail: '12 نوفمبر' }] },
     ],
-    state: { id: 1, last_run_at: t.toISOString(), next_run_at: null, schedule: '07:25,16:25', last_status: 'ok', mailboxes: [
+    state: { id: 1, last_run_at: t.toISOString(), next_run_at: null, schedule: '07:25,16:25', last_status: 'ok', cal_run_at: new Date(Date.now() - 22 * 6e4).toISOString(), cal_status: 'ok', mailboxes: [
       { key: 'gmail', label: 'جيميل الشخصي', label_en: 'Personal Gmail', email: 'personal@example.com', status: 'connected' },
       { key: 'company', label: 'بريد الشركة', label_en: 'Company email', email: 'company@example.com', status: 'connected' },
       { key: 'sevenm', label: 'بريد جبال سبعة', label_en: 'Seven Mountains', email: 'hotel@example.com', status: 'connected' },
@@ -469,6 +474,14 @@ function demoSeed() {
     { id: uid(), title: 'اجتماع الشركاء', kind: 'meeting', starts_at: at(1, '10:00'), ends_at: at(1, '11:30'), company_id: 'c3', location: 'دبي', notes: null },
     { id: uid(), title: 'رحلة الرياض ← دبي', kind: 'travel', starts_at: at(1, '07:15'), ends_at: null, company_id: null, location: 'مطار الملك خالد', notes: null },
     { id: uid(), title: 'آخر موعد لتقديم الإقرار', kind: 'deadline', starts_at: at(6, '09:00'), ends_at: null, company_id: 'c2', location: null, notes: null },
+    { id: 'cal-1', title: 'Omar Haddad — 30 Minute Meeting', kind: 'meeting', starts_at: at(0, '23:00'), ends_at: at(0, '23:45'), meeting_url: 'https://zoom.us/j/1234567890', company_id: 'c0', location: 'Zoom', notes: null,
+      source: 'calendly', ext_key: 'calendly:11111111-2222-4333-8444-555555555555', account: 'seven', booked_by: 'guest', guest_name: 'Omar Haddad', guest_email: 'omar@nordlicht-travel.example', guest_tz: 'Central European Time',
+      topic: '30 Minute Meeting', guest_note: 'We run winter group tours and would like contracted rates for 2027.', brief: 'مدير تعاقدات في شركة سياحة ألمانية (Nordlicht Travel). يريد أسعاراً تعاقدية لمجموعات شتاء 2027. راسلكم الشهر الماضي يسأل عن طاقة الفندق.' },
+    { id: 'cal-2', title: 'Salma Idris — Meeting with the CEO', kind: 'meeting', starts_at: at(1, '17:00'), ends_at: at(1, '17:30'), meeting_url: 'https://zoom.us/j/2345678901', company_id: 'c3', location: 'Zoom', notes: null,
+      source: 'calendly', ext_key: 'calendly:22222222-3333-4444-8555-666666666666', account: 'master', booked_by: 'guest', guest_name: 'Salma Idris', guest_email: 'salma.idris@example.com', guest_tz: 'Africa/Cairo',
+      topic: 'Meeting with the CEO', guest_note: null, brief: 'حجزت موعداً مع الرئيس التنفيذي دون أن تكتب سبباً. لا مراسلات سابقة معها في بريد الشركة.', change_note: 'طلبت تأجيله يوماً' },
+    { id: 'cal-3', title: 'Harbor Systems: Online Demo — Daniel Brooks', kind: 'meeting', starts_at: at(2, '10:30'), ends_at: at(2, '11:00'), meeting_url: null, company_id: 'c0', location: 'Google Meet', notes: null, archived_at: at(0, '08:00'),
+      source: 'calendly', ext_key: 'calendly:seven:demo', account: 'seven', booked_by: 'us', guest_name: 'Daniel Brooks', guest_email: null, guest_tz: null, topic: 'Harbor Systems: Online Demo', brief: 'عرض تجريبي لنظام إدارة الحجوزات حجزتَه أنت عندهم.', change_note: 'اعتذروا لتعارض في جدولهم' },
   ];
   const approvals = [
     { id: uid(), company_id: 'c0', title: 'صرف دفعة مقاول صيانة الفندق', details: 'الدفعة الثانية من أصل ثلاث، بعد استلام أعمال التكييف.', amount: 18500, currency: 'SAR', urgency: 'urgent', status: 'pending', requested_by: 'u-ea', created_at: new Date(Date.now() - 2 * 36e5).toISOString() },
@@ -961,11 +974,12 @@ const KIND = () => ({ meeting: ['users', T('اجتماع', 'Meeting')], call: ['
 function eventHTML(e) {
   const now = Date.now(), s = new Date(e.starts_at).getTime(), en = e.ends_at ? new Date(e.ends_at).getTime() : s + 36e5;
   const state = en < now ? 'past' : s <= now ? 'now' : '';
-  const k = KIND()[e.kind];
+  const k = KIND()[e.kind], cal = isCal(e);
   return `<div class="ev ${state} ${e.archived_at ? 'cancelled' : ''}" data-act="ev-open" data-id="${e.id}">
     <div class="ev-time">${fmtTime(e.starts_at)}${e.ends_at ? `<small>${fmtTime(e.ends_at)}</small>` : ''}</div>
-    <div class="ev-card" style="--c:${esc(coColor(e.company_id))}"><h5 dir="auto">${esc(e.title)}</h5>
-      <div class="meta">${e.archived_at ? `<span class="arch-tag">${T('ملغى', 'Cancelled')}</span>` : ''}<span>${ic(k?.[0] || 'cal')}${k?.[1] || ''}</span>${e.company_id ? `<span class="co" style="--c:${esc(coColor(e.company_id))}"><span class="cdot"></span>${esc(coName(e.company_id))}</span>` : ''}${e.location ? `<span dir="auto">${ic('pin')}${esc(e.location)}</span>` : ''}${filesOf('event', e.id).length ? `<span class="att" title="${T('مرفقات', 'Attachments')}">${ic('clip')}${filesOf('event', e.id).length}</span>` : ''}${safeUrl(e.meeting_url) ? `<a href="${esc(safeUrl(e.meeting_url))}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${ic('link')}${T('رابط الاجتماع', 'Meeting link')}</a>` : ''}</div>
+    <div class="ev-card" style="--c:${esc(coColor(e.company_id))}"><h5 dir="auto">${esc(cal ? guestOf(e) : e.title)}</h5>
+      ${cal && e.topic ? `<p class="ev-topic" dir="auto">${esc(e.topic)}</p>` : ''}${cal && e.brief ? `<p class="ev-brief" dir="auto">${esc(e.brief)}</p>` : ''}
+      <div class="meta">${e.archived_at ? `<span class="arch-tag">${T('ملغى', 'Cancelled')}</span>` : ''}${cal ? `<span class="cal-tag">${ic('cal')}${T('كالندلي', 'Calendly')}</span>` : `<span>${ic(k?.[0] || 'cal')}${k?.[1] || ''}</span>`}${e.company_id ? `<span class="co" style="--c:${esc(coColor(e.company_id))}"><span class="cdot"></span>${esc(coName(e.company_id))}</span>` : ''}${e.location ? `<span dir="auto">${ic('pin')}${esc(e.location)}</span>` : ''}${filesOf('event', e.id).length ? `<span class="att" title="${T('مرفقات', 'Attachments')}">${ic('clip')}${filesOf('event', e.id).length}</span>` : ''}${safeUrl(e.meeting_url) ? `<a href="${esc(safeUrl(e.meeting_url))}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${ic('link')}${T('رابط الاجتماع', 'Meeting link')}</a>` : ''}</div>
     </div></div>`;
 }
 const MOOD = () => ({ great: ['star', T('يوم ممتاز', 'Great day')], good: ['calm', T('يوم جيد', 'Good day')], busy: ['bolt', T('ضغط عمل', 'Busy day')], blocked: ['block', T('يوجد تعطّل', 'Blocked')] });
@@ -990,6 +1004,16 @@ function pulseHTML() {
 }
 
 /* ------------------------------------------------------------------ views */
+// the nearest appointment in the coming day: who, what about, when, and the way in
+function nextMeetHTML(e) {
+  const live = new Date(e.starts_at).getTime() <= Date.now(), cal = isCal(e), join = safeUrl(e.meeting_url);
+  return `<section class="panel next-meet" style="--c:${esc(coColor(e.company_id))}" data-act="ev-open" data-id="${e.id}">
+    <div class="panel-head"><h2 class="h-section">${live ? T('اجتماع جارٍ الآن', 'Meeting in progress') : T('الاجتماع القادم', 'Next meeting')}</h2>${live ? '' : `<span class="nm-when">${esc(relTime(e.starts_at))}</span>`}</div>
+    <h3 dir="auto">${esc(cal ? guestOf(e) : e.title)}</h3>
+    ${cal && e.topic ? `<p class="nm-topic" dir="auto">${esc(e.topic)}</p>` : ''}${cal && e.brief ? `<p class="nm-brief" dir="auto">${esc(e.brief)}</p>` : ''}
+    <div class="nm-foot"><span>${esc(fmtDay(dKey(new Date(e.starts_at)), { weekday: 'long' }))} ${fmtTime(e.starts_at)}${e.ends_at ? ` – ${fmtTime(e.ends_at)}` : ''}</span>${join ? `<a class="btn btn-gold btn-sm" href="${esc(join)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${ic('link')}${T('دخول الاجتماع', 'Join')}</a>` : ''}</div>
+  </section>`;
+}
 function viewToday() {
   const scope = S.ui.todayScope;
   const d = computeToday(scope);
@@ -1040,6 +1064,9 @@ function viewToday() {
       <div class="task-list">${d.soon.slice(0, 5).map((t) => taskHTML(t, { actions: false })).join('')}</div></section>` : '';
 
   const inviteNudge = isCEO() && !eaProfile() ? `<section class="panel invite-nudge"><div class="panel-head"><h2 class="h-section">${pendingInv() ? T('الدعوة بانتظار المديرة', 'Invite awaiting your assistant') : T('ادعُ المديرة التنفيذية', 'Invite your assistant')}</h2></div><p class="muted" style="margin:0 0 12px;font-size:14px">${pendingInv() ? T('أُنشئت الدعوة ولم تدخل بعد. يمكنك إعادة إرسالها.', "The invite is ready but she hasn't joined yet. You can send it again.") : T('رابط دعوة واحد ترسله لها، فتضع كلمة مرورها وتبدأ ترتيب مهامك.', 'Send her one invite link; she sets her own password and starts organizing your tasks.')}</p><a class="btn btn-line btn-block" href="#/settings">${ic('users')}${pendingInv() ? T('عرض الدعوة', 'View invite') : T('إنشاء الدعوة', 'Create invite')}</a></section>` : '';
+  const nowMs = Date.now();
+  const nextEv = S.events.filter((e) => new Date(e.ends_at || e.starts_at).getTime() > nowMs && new Date(e.starts_at).getTime() - nowMs < 24 * 36e5).sort((a, b) => (a.starts_at < b.starts_at ? -1 : 1))[0];
+  const nextBlock = nextEv ? nextMeetHTML(nextEv) : '';
   const evBlock = `<section class="panel">
       <div class="panel-head"><h2 class="h-section">${T('مواعيد اليوم', "Today's schedule")}</h2><button class="link-btn" data-act="new-event">${T('+ موعد', '+ Event')}</button></div>
       ${d.events.length ? `<div class="timeline">${d.events.map(eventHTML).join('')}</div>` : `<p class="dim" style="margin:0">${T('لا مواعيد اليوم.', 'No events today.')}</p>`}</section>`;
@@ -1053,7 +1080,7 @@ function viewToday() {
   return `${hero}
     <div class="today-grid">
       <div class="stack">${apprBlock}${overdueBlock}${todayBlock}${soonBlock}</div>
-      <div class="stack">${inviteNudge}${evBlock}${repBlock}${pulseBlock}</div>
+      <div class="stack">${inviteNudge}${nextBlock}${evBlock}${repBlock}${pulseBlock}</div>
     </div>`;
 }
 
@@ -1113,6 +1140,13 @@ function taskGroupsHTML() {
   }).join('')}</div>`;
 }
 
+// the hourly run stamps the time it last brought Calendly's appointments in
+function calSyncHTML() {
+  const at = S.ai_state?.cal_run_at, stale = !!at && Date.now() - new Date(at).getTime() > 3 * 36e5;
+  return `<p class="cal-sync ${stale ? 'warn' : ''}">${ic('refresh')}<span>${at
+    ? `${T('مواعيد كالندلي لحسابَي جبال سبعة وماستر جلوبال تريد تدخل هذا التقويم تلقائياً. آخر تحديث: ', 'Calendly appointments of the Seven Mountains and Master Global Trade accounts arrive in this calendar automatically. Last update: ')}${esc(relTime(at))}${stale ? T('، ولم يتكرر منذ مدة.', '; it has not run for a while.') : '.'}`
+    : T('ربط مواعيد كالندلي لحسابَي جبال سبعة وماستر جلوبال تريد جاهز، ولم يبدأ التحديث التلقائي بعد.', 'The link to the Calendly appointments of the Seven Mountains and Master Global Trade accounts is ready; automatic updates have not started yet.')}</span></p>`;
+}
 function viewCalendar() {
   const first = `${S.ui.calMonth}-01`;
   const startDow = keyToDate(first).getUTCDay(); // 0 = Sunday
@@ -1135,6 +1169,7 @@ function viewCalendar() {
       <h2>${esc(monthName)}<small>${esc(fmtHijriMonth(addDays(first, 14)))}</small></h2>
       <div class="cal-nav"><button class="icon-btn" data-act="cal-move" data-v="-1" aria-label="${T('الشهر السابق', 'Previous month')}">${ic(prevIc)}</button><button class="btn btn-ghost btn-sm" data-act="cal-today">${T('اليوم', 'Today')}</button><button class="icon-btn" data-act="cal-move" data-v="1" aria-label="${T('الشهر التالي', 'Next month')}">${ic(nextIc)}</button></div>
     </div>
+    ${calSyncHTML()}
     <div class="cal-layout">
       <div class="panel" style="padding:12px">
         <div class="cal-grid">${dows.map((d) => `<div class="cal-dow">${d}</div>`).join('')}
@@ -1619,7 +1654,38 @@ async function setArchived(t, id, on) {
     toast(msg, { icon: on ? 'archive' : 'restore', undo: async () => { try { place(t, await api.update(t, id, { archived_at: on ? null : nowISO() })); render(); if (t === 'tasks') Promise.resolve(api.log(id, on ? 'restore' : 'archive')).catch(() => {}); } catch (e) { /* ignore */ } } });
   } catch (e) { console.error(e); toast(T('تعذّر الحفظ. أعد المحاولة.', "Couldn't save. Try again."), { icon: 'alert' }); }
 }
+function meetingSheet(e) {
+  const s = new Date(e.starts_at), over = new Date(e.ends_at || s.getTime() + 18e5).getTime() < Date.now();
+  const acc = CAL_ACC()[e.account] || '';
+  const prev = e.guest_email ? [...S.events, ...S.arch.events].filter((x) => x.id !== e.id && isCal(x) && !x.archived_at && x.guest_email === e.guest_email && x.starts_at < e.starts_at).sort((a, b) => (a.starts_at < b.starts_at ? 1 : -1)) : [];
+  const join = safeUrl(e.meeting_url), manage = calLink(e);
+  openSheet(T('بطاقة الاجتماع', 'Meeting card'), `<form class="form" data-form="meeting">
+    <div class="mt-who">
+      ${e.archived_at ? `<span class="arch-tag">${T('ملغى', 'Cancelled')}</span>` : ''}
+      <h4 dir="auto">${esc(guestOf(e))}</h4>
+      ${e.guest_email ? `<a class="ltr-field" href="mailto:${esc(e.guest_email)}">${esc(e.guest_email)}</a>` : ''}
+      <p class="dim">${e.booked_by === 'us' ? T('موعد حجزتَه أنت عند الطرف الآخر عبر كالندلي', 'You booked this on their Calendly page') : T('حجز عبر صفحتك في كالندلي', 'Booked on your Calendly page')}${acc ? T(`، حساب ${acc}`, `, ${acc} account`) : ''}</p>
+    </div>
+    <dl class="mt-facts">
+      <div><dt>${T('الوقت بتوقيت الرياض', 'When (Riyadh time)')}</dt><dd>${esc(fmtDay(dKey(s)))}${T('، ', ', ')}${fmtTime(e.starts_at)}${e.ends_at ? ` – ${fmtTime(e.ends_at)}` : ''}${!over && !e.archived_at ? ` <b class="mt-in">${esc(relTime(e.starts_at))}</b>` : ''}</dd></div>
+      ${e.topic ? `<div><dt>${T('الموضوع', 'Topic')}</dt><dd dir="auto">${esc(e.topic)}</dd></div>` : ''}
+      <div><dt>${T('من هو وماذا يريد', 'Who they are and what they want')}</dt><dd dir="auto">${e.brief ? esc(e.brief) : `<span class="dim">${T('لم يُكتب ملخص لهذا الموعد.', 'No summary was written for this appointment.')}</span>`}</dd></div>
+      ${e.guest_note ? `<div><dt>${T('ما كتبه عند الحجز', 'What they wrote when booking')}</dt><dd dir="auto" class="mt-said">${esc(e.guest_note)}</dd></div>` : ''}
+      ${e.guest_tz ? `<div><dt>${T('منطقته الزمنية', 'Their time zone')}</dt><dd dir="auto">${esc(e.guest_tz)}</dd></div>` : ''}
+      ${e.change_note ? `<div><dt>${e.archived_at ? T('سبب الإلغاء', 'Reason for cancelling') : T('سبب تغيير الوقت', 'Reason for the new time')}</dt><dd dir="auto">${esc(e.change_note)}</dd></div>` : ''}
+      ${prev.length ? `<div><dt>${T('لقاءات سابقة معه', 'Earlier meetings with them')}</dt><dd>${prev.slice(0, 3).map((x) => esc(fmtDay(dKey(new Date(x.starts_at)), { day: 'numeric', month: 'long', year: 'numeric' }))).join(T('، ', ', '))}</dd></div>` : ''}
+    </dl>
+    ${join || manage ? `<div class="mt-actions">${join ? `<a class="btn btn-gold" href="${esc(join)}" target="_blank" rel="noopener">${ic('link')}${T('دخول الاجتماع', 'Join the meeting')}</a>` : ''}${manage ? `<a class="btn btn-ghost" href="${esc(manage)}" target="_blank" rel="noopener">${ic('open')}${T('فتح في كالندلي', 'Open in Calendly')}</a>` : ''}</div>` : ''}
+    <div class="field"><span class="lbl">${T('الجهة', 'Company')}</span>${pickHTML('company_id', companyOpts(), e.company_id || '')}</div>
+    <div class="field"><label for="mn">${T('ملاحظاتنا قبل الاجتماع', 'Our notes before the meeting')}</label><textarea class="textarea" id="mn" name="notes" dir="auto" placeholder="${T('نقاط نريد طرحها، ما نحتاج تجهيزه…', 'Points to raise, what to prepare…')}">${esc(e.notes || '')}</textarea></div>
+    ${filesFieldHTML('event', e)}
+    <p class="err" data-err></p>
+    <div class="form-actions"><button class="btn btn-gold" type="submit">${T('حفظ', 'Save')}</button>${e.archived_at ? `<button class="btn btn-ghost" type="button" data-act="ev-restore" data-id="${e.id}">${ic('restore')}${T('إعادة الموعد', 'Restore')}</button>` : `<button class="btn btn-ghost" type="button" data-act="ev-archive" data-id="${e.id}">${ic('archive')}${T('إخفاؤه كموعد ملغى', 'Mark as cancelled here')}</button>`}</div>
+    <p class="dim" style="margin:0;font-size:13px">${T('الوقت واسم الضيف يأتيان من كالندلي ولا يُعدَّلان هنا. لتغيير الموعد أو إلغائه استخدم كالندلي حتى يصل الإشعار للضيف.', 'The time and the guest come from Calendly and are not edited here. To move or cancel the appointment use Calendly, so the guest is told.')}</p>
+  </form>`, (el) => { const form = el.querySelector('form'); form.dataset.id = e.id; mountFiles(form, 'event'); });
+}
 function eventSheet(e = null, date, preset = {}) {
+  if (isCal(e)) return meetingSheet(e);
   const Tk = date || S.ui.calSel || todayKey();
   const v = e ? { ...e, date: dKey(new Date(e.starts_at)), start: timeOf(e.starts_at), end: e.ends_at ? timeOf(e.ends_at) : '' } : { title: preset.title || '', kind: 'meeting', date: Tk, start: '10:00', end: '11:00', location: '', meeting_url: '', company_id: '', notes: preset.notes || '' };
   openSheet(e ? T('تعديل الموعد', 'Edit event') : T('موعد جديد', 'New event'), `<form class="form" data-form="event">
@@ -1802,6 +1868,9 @@ async function submitForm(form) {
         const nf = form._queue?.length ? await uploadFiles('task', r.id, form._queue, null) : 0;
         toast(nf ? T(nf === 1 ? 'أُضيفت المهمة مع ملف مرفق.' : `أُضيفت المهمة مع ${nf} ملفات مرفقة.`, nf === 1 ? 'Task added with 1 attachment.' : `Task added with ${nf} attachments.`) : T('أُضيفت المهمة.', 'Task added.'), { icon: 'check' });
       }
+    } else if (kind === 'meeting') {
+      place('events', await api.update('events', id, { company_id: v.company_id || null, notes: v.notes || null }));
+      toast(T('حُفظت ملاحظات الاجتماع.', 'Meeting notes saved.'), { icon: 'check' });
     } else if (kind === 'event') {
       const starts_at = `${v.date}T${v.start}:00+03:00`;
       const ends_at = v.end ? `${v.date}T${v.end}:00+03:00` : null;
@@ -1898,8 +1967,8 @@ function toggleNotif(open = !S.ui.notifOpen) {
     if (unreadNotifs()) { api.readAll().then(() => { S.notifications.forEach((n) => (n.read_at = n.read_at || nowISO())); }).catch(() => {}); }
   } else render();
 }
-const NIC = { task_new: 'list', task_done: 'check', task_started: 'play', task_postponed: 'moon', reminder: 'clock', approval_new: 'stamp', approval_decided: 'stamp', report_new: 'doc', event_new: 'cal', member_joined: 'users', email_critical: 'eye', ai_answer: 'spark' };
-const NTITLE = () => ({ task_new: T('مهمة جديدة', 'New task'), task_done: T('تم إنجاز مهمة', 'Task completed'), task_started: T('بدأ العمل على مهمة', 'Task started'), task_postponed: T('تأجيل مهمة', 'Task postponed'), approval_new: T('طلب موافقة جديد', 'New approval request'), report_new: T('تقرير يومي جديد', 'New daily report'), event_new: T('موعد جديد في التقويم', 'New calendar event'), member_joined: T('قُبلت الدعوة وأُنشئ الحساب', 'Invite accepted, account created'), reminder: T('تذكير: اقترب الموعد', 'Reminder: coming up'), email_critical: T('رسالة حرجة في البريد', 'Critical email'), ai_answer: T('ردّ كلود على السؤال', 'Claude answered') });
+const NIC = { task_new: 'list', task_done: 'check', task_started: 'play', task_postponed: 'moon', reminder: 'clock', approval_new: 'stamp', approval_decided: 'stamp', report_new: 'doc', event_new: 'cal', meeting_new: 'cal', meeting_moved: 'clock', meeting_cancelled: 'x', member_joined: 'users', email_critical: 'eye', ai_answer: 'spark' };
+const NTITLE = () => ({ task_new: T('مهمة جديدة', 'New task'), task_done: T('تم إنجاز مهمة', 'Task completed'), task_started: T('بدأ العمل على مهمة', 'Task started'), task_postponed: T('تأجيل مهمة', 'Task postponed'), approval_new: T('طلب موافقة جديد', 'New approval request'), report_new: T('تقرير يومي جديد', 'New daily report'), event_new: T('موعد جديد في التقويم', 'New calendar event'), meeting_new: T('حجز جديد عبر كالندلي', 'New Calendly booking'), meeting_moved: T('تغيّر وقت موعد في كالندلي', 'A Calendly appointment moved'), meeting_cancelled: T('أُلغي موعد في كالندلي', 'A Calendly appointment was cancelled'), member_joined: T('قُبلت الدعوة وأُنشئ الحساب', 'Invite accepted, account created'), reminder: T('تذكير: اقترب الموعد', 'Reminder: coming up'), email_critical: T('رسالة حرجة في البريد', 'Critical email'), ai_answer: T('ردّ كلود على السؤال', 'Claude answered') });
 function notifTitle(n) {
   if (n.kind === 'approval_decided') return isAr() ? n.title : ({ 'تمت الموافقة': 'Approved', 'تم الرفض': 'Rejected', 'مطلوب توضيح': 'More info needed', 'أُعيد إرسال الطلب بعد التوضيح': 'Resubmitted with the details you asked for' }[n.title] || 'Request updated');
   return NTITLE()[n.kind] || n.title;
@@ -1924,7 +1993,11 @@ function openLink(link) {
   else if (type === 'task') { const t = findAny('tasks', id); location.hash = '#/tasks'; if (t) setTimeout(() => taskSheet(t), 50); }
   else if (type === 'approval') { const a = findAny('approvals', id); if (a) S.ui.apprTab = a.archived_at ? 'archived' : a.status === 'pending' || a.status === 'info' ? 'pending' : 'done'; if (location.hash !== '#/approvals') location.hash = '#/approvals'; else render(); }
   else if (type === 'report') location.hash = '#/reports';
-  else if (type === 'event') { const e = S.events.find((x) => x.id === id); if (e) { S.ui.calSel = dKey(new Date(e.starts_at)); S.ui.calMonth = S.ui.calSel.slice(0, 7); } location.hash = '#/calendar'; }
+  else if (type === 'event') { // the day in the calendar, then the appointment itself (a cancelled one too)
+    const e = findAny('events', id); if (e) { S.ui.calSel = dKey(new Date(e.starts_at)); S.ui.calMonth = S.ui.calSel.slice(0, 7); }
+    if (location.hash !== '#/calendar') location.hash = '#/calendar'; else render();
+    if (e) setTimeout(() => eventSheet(e), 60);
+  }
 }
 
 /* ------------------------------------------------------------------ toast + banner */

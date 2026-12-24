@@ -1,4 +1,4 @@
-const V = 18; // the same number as ?v= in index.html
+const V = 19; // the same number as ?v= in index.html
 const CACHE = 'office-v' + V;
 const SHELL = ['./', 'index.html', 'assets/styles.css?v=' + V, 'assets/app.js?v=' + V, 'assets/supabase.js', 'icons/favicon.svg',
   'assets/fonts/plex-ar-400.woff2', 'assets/fonts/plex-ar-500.woff2', 'assets/fonts/plex-ar-600.woff2', 'assets/fonts/kufi-ar-500.woff2', 'assets/fonts/kufi-ar-700.woff2'];
