@@ -21,7 +21,6 @@ applyLang();
 /* ------------------------------------------------------------------ icons */
 /* ------------------------------------------------------------------ icons */
 const P = {
-  eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3.2"/>',
   open: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
   send: '<path d="M21 3L10 14M21 3l-7 18-4-7-7-4 18-7z"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
@@ -101,8 +100,11 @@ function relTime(iso) {
   if (a < 50) return T('الآن', 'just now');
   if (a < 3600) return rtf.format(Math.round(s / 60), 'minute');
   if (a < 86400) return rtf.format(Math.round(s / 3600), 'hour');
-  return rtf.format(Math.round(s / 86400), 'day');
+  // from a day on, count calendar days in Riyadh: 39 hours ago can still be "yesterday"
+  return rtf.format(diffDays(dKey(new Date(iso)), todayKey()) || (s < 0 ? -1 : 1), 'day');
 }
+// only web links may be opened from stored data
+const safeUrl = (u) => (/^https?:\/\//i.test(u || '') ? u : '');
 function plural(n, f) { // Arabic forms: [zero, one, two, few, many]
   if (n === 0) return f[0];
   if (n === 1) return f[1];
@@ -294,14 +296,19 @@ const FILE_ACCEPT = Object.keys(FILE_TYPES).map((e) => '.' + e).join(',') + ',im
 const fileExt = (name) => ((name || '').match(/\.([A-Za-z0-9]{1,8})$/) || [0, ''])[1].toLowerCase();
 const fileMime = (file) => (Object.values(FILE_TYPES).includes(file.type) ? file.type : FILE_TYPES[fileExt(file.name)] || '');
 
+const PROFILE_COLS = 'id,email,role,full_name,name_en,created_at,removed_at';
+// counts local saves and live changes, so a catch-up that raced with one of them is thrown away and repeated
+let mut = 0;
 function sbApi() {
   const chk = ({ data, error }) => { if (error) throw error; return data; };
   return {
-    async loadAll() {
+    async loadAll({ light = false } = {}) {
       const since = addDays(todayKey(), -120);
+      // a background catch-up leaves the photos out: they are large, and a changed photo arrives by itself
+      const pc = light ? PROFILE_COLS : '*';
       const [me, profiles, companies, tasks, events, reports, approvals, notifications] = await Promise.all([
-        sb.from('profiles').select('*').eq('id', S.user.id).maybeSingle(),
-        sb.from('profiles').select('*'),
+        sb.from('profiles').select(pc).eq('id', S.user.id).maybeSingle(),
+        sb.from('profiles').select(pc),
         sb.from('companies').select('*').order('sort'),
         sb.from('tasks').select('*').or(`status.neq.done,done_at.gte.${since}`).limit(2000),
         sb.from('events').select('*').gte('starts_at', since).order('starts_at').limit(2000),
@@ -323,16 +330,16 @@ function sbApi() {
       if (profile?.role === 'ceo') { const r = await sb.rpc('list_members'); members = r.error ? null : r.data; }
       return { profile, members, profiles: chk(profiles), companies: chk(companies), tasks: chk(tasks), events: chk(events), reports: chk(reports), approvals: chk(approvals), notifications: chk(notifications), email_alerts: email_alerts || [], ai_questions: ai_questions || [], ai_state, email_links, task_files: task_files || [] };
     },
-    async insert(t, row) { return chk(await sb.from(t).insert(row).select().single()); },
-    async update(t, id, patch) { return chk(await sb.from(t).update(patch).eq('id', id).select().single()); },
+    async insert(t, row) { mut++; try { return chk(await sb.from(t).insert(row).select().single()); } finally { mut++; } },
+    async update(t, id, patch) { mut++; try { return chk(await sb.from(t).update(patch).eq('id', id).select().single()); } finally { mut++; } },
     async upload(taskId, file) {
       const ext = fileExt(file.name), path = `${taskId}/${uid()}${ext ? '.' + ext : ''}`, mime = fileMime(file);
       chk(await sb.storage.from('task-files').upload(path, file, { contentType: mime, upsert: false }));
-      return chk(await sb.from('task_files').insert({ task_id: taskId, path, name: file.name.slice(0, 200), mime, size: file.size }).select().single());
+      mut++; try { return chk(await sb.from('task_files').insert({ task_id: taskId, path, name: file.name.slice(0, 200), mime, size: file.size }).select().single()); } finally { mut++; }
     },
     async fileUrls(paths) { const r = await sb.storage.from('task-files').createSignedUrls(paths, 3600); if (r.error) throw r.error; return r.data.map((x) => x.signedUrl); },
     async log(task_id, action, note = null) { await sb.from('task_log').insert({ task_id, action, note }); },
-    async readAll() { await sb.from('notifications').update({ read_at: nowISO() }).is('read_at', null).eq('recipient', S.profile.id); },
+    async readAll() { mut++; try { await sb.from('notifications').update({ read_at: nowISO() }).is('read_at', null).eq('recipient', S.profile.id); } finally { mut++; } },
     async rpc(name, args) { return chk(await sb.rpc(name, args)); },
   };
 }
@@ -453,8 +460,15 @@ function demoSeed() {
 
 let api = DEMO ? demoApi() : null;
 
-async function loadData() {
-  const d = await api.loadAll();
+const ORDER = { reports: (a, b) => (a.report_date < b.report_date ? 1 : -1), ai_questions: (a, b) => (a.created_at < b.created_at ? 1 : -1) };
+async function loadData(opts = {}) {
+  let d;
+  for (let i = 0; i < 3; i++) { const m0 = mut; d = await api.loadAll(opts); if (!opts.light || m0 === mut) break; }
+  if (opts.light) { // keep the photos already on this device
+    const pic = new Map(S.profiles.map((x) => [x.id, x.avatar]));
+    (d.profiles || []).forEach((x) => { x.avatar = pic.get(x.id) ?? null; });
+    if (d.profile) d.profile.avatar = S.profile?.avatar ?? null;
+  }
   S.profile = d.profile; S.profiles = d.profiles || []; S.members = d.members || null; S.ai_state = d.ai_state || null;
   for (const k of TABLES) S[k] = d[k] || [];
   S.arch = {};
@@ -470,23 +484,50 @@ let channel = null;
 function subscribe() {
   if (DEMO || !sb) return;
   channel = sb.channel('office-' + S.profile.id);
-  channel.on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'profiles' }, (p) => { if (p.new?.id) { upsert(S.profiles, p.new); if (p.new.id === S.profile.id) Object.assign(S.profile, p.new); softRender(); } });
-  channel.on('postgres_changes', { event: '*', schema: 'public', table: 'ai_state' }, (p) => { if (p.new && p.new.id) { S.ai_state = p.new; softRender(); } });
+  channel.on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, (p) => { if (p.new?.id) { mut++; upsert(S.profiles, p.new); if (p.new.id === S.profile.id) Object.assign(S.profile, p.new); softRender(); } });
+  channel.on('postgres_changes', { event: '*', schema: 'public', table: 'ai_state' }, (p) => { if (p.new && p.new.id) { mut++; S.ai_state = p.new; softRender(); } });
   ['tasks', 'approvals', 'reports', 'events', 'companies', 'email_alerts', 'ai_questions', 'task_files'].forEach((t) =>
     channel.on('postgres_changes', { event: '*', schema: 'public', table: t }, (p) => {
+      mut++;
       if (p.eventType === 'DELETE') S[t] = S[t].filter((x) => x.id !== p.old.id);
       else place(t, p.new);
+      if (ORDER[t]) S[t].sort(ORDER[t]); // a new report or question goes to the top, where the page expects it
       softRender();
     }));
   if (isCEO() && S.linksOk) channel.on('postgres_changes', { event: '*', schema: 'public', table: 'email_links' }, (p) => { if (p.new?.key) { S.email_links[p.new.key] = p.new.url; softRender(); } });
   channel.on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications', filter: `recipient=eq.${S.profile.id}` }, (p) => {
+    mut++;
     if (!S.notifications.some((n) => n.id === p.new.id)) S.notifications.unshift(p.new);
     alertNew([p.new]);
     if (p.new.kind === 'member_joined') refreshMembers();
     softRender();
   });
-  channel.subscribe();
+  // when the live link drops and comes back, whatever changed in between is fetched again
+  channel.subscribe((status) => { if (status === 'SUBSCRIBED') { if (rtDown) resync(true); rtDown = false; } else rtDown = true; });
 }
+let rtDown = false, lastSync = Date.now(), syncing = false, hiddenAt = 0;
+// catch up after sleep, lost internet or a dropped live link (photos are kept, not downloaded again)
+async function resync(force = false) {
+  if (DEMO || !sb || !S.profile || syncing || navigator.onLine === false) return;
+  if (!force && Date.now() - lastSync < 60000) return;
+  syncing = true;
+  try {
+    await loadData({ light: true });
+    lastSync = Date.now();
+    if (!S.profile) { leave('removed'); return; }
+    alertNew(S.notifications, { summary: true });
+    softRender();
+    if (isCEO() && route().id === 'settings') refreshMembers(); // the visits made in the meantime too
+  } catch (e) { console.error(e); } finally { syncing = false; }
+}
+// the account was removed, or the session ended: back to the sign-in page with a clear line
+async function leave(why) {
+  if (S.leaving) return; S.leaving = true;
+  try { sessionStorage.setItem('bye', why); } catch (e) { /* ignore */ }
+  if (why === 'removed') { try { await sb.auth.signOut({ scope: 'local' }); } catch (e) { /* ignore */ } }
+  location.hash = ''; location.reload();
+}
+window.addEventListener('online', () => resync(true));
 function demoVisits() {
   const now = Date.now(), m = 60000, ea = (S.profiles.find((p) => p.role === 'ea') || {}).id, ceo = S.profile?.id;
   const v = (u, startAgoMin, lenMin, device) => ({ user_id: u, started_at: new Date(now - startAgoMin * m).toISOString(), last_ping_at: new Date(now - (startAgoMin - lenMin) * m).toISOString(), device });
@@ -521,23 +562,82 @@ const HB_DEVICE = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) ? 'mobil
 function heartbeat() {
   if (DEMO || !sb || !S.profile || document.visibilityState !== 'visible') return;
   sb.rpc('heartbeat', { p_device: HB_DEVICE }).then(() => {}, () => {});
-  if (isCEO() && route().id === 'settings' && !sheetEl) refreshMembers();
+  if (isCEO() && route().id === 'settings' && !sheetEl) refreshVisits();
 }
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') heartbeat(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }
+  heartbeat();
+  if (hiddenAt && Date.now() - hiddenAt > 90000) resync(true);
+});
+const VISIT_COLS = 'user_id,started_at,last_ping_at,device';
+// the full users picture: on opening Settings, on Refresh, and after an invite or a removal
 async function refreshMembers() {
   if (!isCEO()) return;
   try {
     S.members = await api.rpc('list_members');
     if (!DEMO && sb) {
-      const [r, v] = await Promise.all([sb.from('profiles').select('*'), sb.from('user_visits').select('user_id,started_at,last_ping_at,device').gte('last_ping_at', new Date(Date.now() - 30 * 864e5).toISOString()).order('started_at', { ascending: false }).limit(3000)]);
-      if (!r.error) S.profiles = r.data;
+      const [r, v] = await Promise.all([sb.from('profiles').select(PROFILE_COLS), sb.from('user_visits').select(VISIT_COLS).gte('last_ping_at', new Date(Date.now() - 30 * 864e5).toISOString()).order('started_at', { ascending: false }).limit(3000)]);
+      if (!r.error) { const pic = new Map(S.profiles.map((x) => [x.id, x.avatar])); S.profiles = r.data.map((x) => ({ ...x, avatar: pic.get(x.id) ?? null })); }
       S.visits = v.error ? null : v.data;
     } else S.visits = demoVisits();
   } catch (e) { console.error(e); }
   if (!sheetEl) softRender();
 }
-let rt = null;
-const softRender = () => { clearTimeout(rt); rt = setTimeout(render, 120); };
+// the minute tick on Settings: only visits that moved in the last minutes, then only the users list is redrawn
+async function refreshVisits() {
+  if (!isCEO() || DEMO || !sb) return;
+  if (!S.visits) return refreshMembers();
+  try {
+    const r = await sb.from('user_visits').select(VISIT_COLS).gte('last_ping_at', new Date(Date.now() - 6 * 60000).toISOString()).order('started_at', { ascending: false }).limit(60);
+    if (r.error) return;
+    const key = (v) => v.user_id + '|' + v.started_at, map = new Map(S.visits.map((v) => [key(v), v]));
+    r.data.forEach((v) => map.set(key(v), v));
+    S.visits = [...map.values()].sort((a, b) => (a.started_at < b.started_at ? 1 : -1));
+    drawUsersList();
+  } catch (e) { console.error(e); }
+}
+function drawUsersList() {
+  const box = $('#users-list'); if (!box || sheetEl) return;
+  const a = document.activeElement, sel = window.getSelection ? window.getSelection() : null;
+  if ((a && a.tagName === 'INPUT' && box.contains(a)) || (sel && !sel.isCollapsed && sel.anchorNode && box.contains(sel.anchorNode))) return; // leave a selection alone
+  const keep = keepUI(box);
+  box.innerHTML = usersListHTML();
+  restoreUI(box, keep);
+}
+/* keep what is being typed, the focused field and any opened list when the page redraws itself */
+function keepUI(root) {
+  const k = { vals: {}, open: [], scroll: {}, focus: null };
+  root.querySelectorAll('input[id], textarea[id]').forEach((el) => {
+    if (['file', 'hidden', 'checkbox', 'radio'].includes(el.type) || el.readOnly) return;
+    if (el.value !== el.defaultValue) k.vals[el.id] = el.value;
+  });
+  root.querySelectorAll('details[data-k][open]').forEach((d) => { k.open.push(d.dataset.k); const o = d.querySelector('ol'); if (o && o.scrollTop) k.scroll[d.dataset.k] = o.scrollTop; });
+  const a = document.activeElement;
+  if (a && a.id && root.contains(a) && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA')) {
+    k.focus = { id: a.id };
+    try { k.focus.s = a.selectionStart; k.focus.e = a.selectionEnd; } catch (e) { /* some fields have no caret */ }
+  }
+  return k;
+}
+function restoreUI(root, k) {
+  const byId = (id) => root.querySelector('#' + CSS.escape(id));
+  Object.entries(k.vals).forEach(([id, v]) => { const el = byId(id); if (el && !el.readOnly) el.value = v; });
+  k.open.forEach((key) => { const d = root.querySelector(`details[data-k="${CSS.escape(key)}"]`); if (d) { d.open = true; const o = d.querySelector('ol'); if (o && k.scroll[key]) o.scrollTop = k.scroll[key]; } });
+  if (k.focus) { const el = byId(k.focus.id); if (el) { el.focus({ preventScroll: true }); try { if (k.focus.s != null) el.setSelectionRange(k.focus.s, k.focus.e); } catch (e) { /* ignore */ } } }
+}
+let rt = null, lastType = 0, softWait = false;
+const TYPE_IDLE = 12000;
+const typingNow = () => { const a = document.activeElement; return !!a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') && !a.readOnly && !!a.closest('#app') && Date.now() - lastType < TYPE_IDLE; };
+// redraw after a change that came from outside (the other user, a timer): never in the middle of typing
+const softRender = () => {
+  clearTimeout(rt);
+  rt = setTimeout(() => {
+    if (typingNow()) { softWait = true; rt = setTimeout(softRender, TYPE_IDLE - (Date.now() - lastType) + 150); return; }
+    softWait = false; render();
+  }, 120);
+};
+document.addEventListener('focusin', (e) => { if (e.target.closest && e.target.closest('#app') && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) lastType = Date.now(); });
+document.addEventListener('focusout', () => { if (softWait) softRender(); });
 let lastNarrow = window.innerWidth < 760;
 window.addEventListener('resize', () => { const n = window.innerWidth < 760; if (n !== lastNarrow) { lastNarrow = n; softRender(); } });
 
@@ -722,8 +822,9 @@ function render() {
   if (!S.profile) return;
   const r = route();
   const views = { today: viewToday, tasks: viewTasks, calendar: viewCalendar, approvals: viewApprovals, reports: viewReports, eyes: viewEyes, settings: viewSettings };
-  const y = window.scrollY;
-  $('#app').innerHTML = shellHTML(r, views[r.id](r));
+  const y = window.scrollY, app = $('#app'), keep = render.last === r.id ? keepUI(app) : null;
+  app.innerHTML = shellHTML(r, views[r.id](r));
+  if (keep) restoreUI(app, keep);
   if (render.last === r.id) window.scrollTo(0, y);
   render.last = r.id;
   if (S.ui.notifOpen) renderNotifPanel();
@@ -754,7 +855,7 @@ function taskHTML(t, { actions = true } = {}) {
       ${t.priority === 'urgent' ? `<span class="prio prio-urgent">${T('عاجل', 'Urgent')}</span>` : t.priority === 'high' ? `<span class="prio prio-high">${T('مهم', 'High')}</span>` : ''}
     </div>
     ${arch ? `<div class="task-actions"><button class="act" data-act="task-restore" data-id="${t.id}">${ic('restore')}${T('استرجاع من الأرشيف', 'Restore')}</button></div>` : actions && isOpen(t) ? `<div class="task-actions">
-      <button class="act act-done" data-act="task-done" data-id="${t.id}">${ic('check')}${T('تم', 'Done')}</button>
+      <button class="act act-done" data-act="task-done" data-id="${t.id}">${T('تم', 'Done')}</button>
       <button class="act" data-act="task-tomorrow" data-id="${t.id}">${ic('moon')}${T('للغد', 'Tomorrow')}</button>
       ${doing ? '' : `<button class="act act-start" data-act="task-start" data-id="${t.id}">${ic('play')}${T('نبدأ الآن', 'Start now')}</button>`}
     </div>` : ''}
@@ -789,7 +890,7 @@ function eventHTML(e) {
   return `<div class="ev ${state} ${e.archived_at ? 'cancelled' : ''}" data-act="ev-open" data-id="${e.id}">
     <div class="ev-time">${fmtTime(e.starts_at)}${e.ends_at ? `<small>${fmtTime(e.ends_at)}</small>` : ''}</div>
     <div class="ev-card" style="--c:${esc(coColor(e.company_id))}"><h5 dir="auto">${esc(e.title)}</h5>
-      <div class="meta">${e.archived_at ? `<span class="arch-tag">${T('ملغى', 'Cancelled')}</span>` : ''}<span>${ic(k?.[0] || 'cal')}${k?.[1] || ''}</span>${e.company_id ? `<span class="co" style="--c:${esc(coColor(e.company_id))}"><span class="cdot"></span>${esc(coName(e.company_id))}</span>` : ''}${e.location ? `<span dir="auto">${ic('pin')}${esc(e.location)}</span>` : ''}${e.meeting_url ? `<a href="${esc(e.meeting_url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${ic('link')}${T('رابط الاجتماع', 'Meeting link')}</a>` : ''}</div>
+      <div class="meta">${e.archived_at ? `<span class="arch-tag">${T('ملغى', 'Cancelled')}</span>` : ''}<span>${ic(k?.[0] || 'cal')}${k?.[1] || ''}</span>${e.company_id ? `<span class="co" style="--c:${esc(coColor(e.company_id))}"><span class="cdot"></span>${esc(coName(e.company_id))}</span>` : ''}${e.location ? `<span dir="auto">${ic('pin')}${esc(e.location)}</span>` : ''}${safeUrl(e.meeting_url) ? `<a href="${esc(safeUrl(e.meeting_url))}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${ic('link')}${T('رابط الاجتماع', 'Meeting link')}</a>` : ''}</div>
     </div></div>`;
 }
 const MOOD = () => ({ great: ['star', T('يوم ممتاز', 'Great day')], good: ['calm', T('يوم جيد', 'Good day')], busy: ['bolt', T('ضغط عمل', 'Busy day')], blocked: ['block', T('يوجد تعطّل', 'Blocked')] });
@@ -1053,13 +1154,16 @@ function memberActivityHTML(x) {
       <div><dt>${T('آخر 7 أيام', 'Last 7 days')}</dt><dd>${a?.week ? `${esc(durText(a.week))}<small>${T('في ' + plural(a.weekDays, ['', 'يوم واحد', 'يومين', 'أيام', 'يوماً']), `on ${a.weekDays} day(s)`)}</small>` : none}</dd></div>
       <div><dt>${T('أنشأ الحساب', 'Joined')}</dt><dd>${esc(fmtStamp(x.joined_at))}</dd></div>
     </dl>
-    ${a?.visits.length ? `<details class="u-visits"><summary>${T(`سجل الزيارات (${a.visits.length})`, `Visit log (${a.visits.length})`)}</summary><ol>${a.visits.slice(0, 30).map((v) => `<li><span>${esc(fmtDay(dKey(new Date(v.started_at)), { weekday: 'short', day: 'numeric', month: 'short' }))}</span><span class="vt"><bdi>${esc(clockOf(v.started_at))}</bdi> – <bdi>${esc(clockOf(v.last_ping_at))}</bdi></span><b>${esc(durText(visitMs(v)))}</b><small>${dev(v.device)}</small></li>`).join('')}</ol></details>` : ''}`;
+    ${a?.visits.length ? `<details class="u-visits" data-k="v:${esc(x.id)}"><summary>${T(`سجل الزيارات (${a.visits.length})`, `Visit log (${a.visits.length})`)}</summary><ol>${a.visits.slice(0, 30).map((v) => `<li><span>${esc(fmtDay(dKey(new Date(v.started_at)), { weekday: 'short', day: 'numeric', month: 'short' }))}</span><span class="vt"><bdi>${esc(clockOf(v.started_at))}</bdi> – <bdi>${esc(clockOf(v.last_ping_at))}</bdi></span><b>${esc(durText(visitMs(v)))}</b><small>${dev(v.device)}</small></li>`).join('')}</ol></details>` : ''}`;
+}
+function usersListHTML() {
+  const m = S.members;
+  const rows = m ? [...(m.members || []), ...(m.invites || [])] : [];
+  return m ? `<div class="user-list">${rows.map(userRowHTML).join('')}</div>` : `<p class="dim" style="margin:0 0 12px">${T('تعذّر تحميل قائمة المستخدمين. اضغط تحديث.', "Couldn't load the users list. Press refresh.")}</p>`;
 }
 function usersPanelHTML() {
-  const m = S.members;
   const head = `<div class="panel-head"><h2 class="h-section">${T('المستخدمون', 'Users')}</h2><button class="icon-btn" data-act="members-refresh" aria-label="${T('تحديث', 'Refresh')}" title="${T('تحديث', 'Refresh')}">${ic('refresh')}</button></div>`;
-  const rows = m ? [...(m.members || []), ...(m.invites || [])] : [];
-  const list = m ? `<div class="user-list">${rows.map(userRowHTML).join('')}</div>` : `<p class="dim" style="margin:0 0 12px">${T('تعذّر تحميل قائمة المستخدمين. اضغط تحديث.', "Couldn't load the users list. Press refresh.")}</p>`;
+  const list = `<div id="users-list">${usersListHTML()}</div>`;
   const form = `<div class="u-invite"><h3 class="h-sub">${T('دعوة مستخدم جديد', 'Invite a new user')}</h3>
     <form class="form" data-form="ea"><div class="field"><label for="ean">${T('الاسم', 'Name')}</label><input class="input" id="ean" name="name" dir="auto" required></div><div class="field"><label for="eae">${T('البريد', 'Email')}</label><input class="input ltr-field" id="eae" name="email" type="email" required></div><p class="err" data-err></p><div class="form-actions"><button class="btn btn-gold" type="submit">${ic('users')}${T('إنشاء الدعوة', 'Create invite')}</button></div></form>
     <p class="dim" style="margin:10px 0 0;font-size:13px">${T('لا يدخل المكتب إلا من تدعوه أنت، ببريده وكلمة مرور يضعها بنفسه. رابط الدعوة يعمل مرة واحدة، والحذف يقطع الدخول فوراً. «آخر ظهور» والمدة تُحسب من فتح الموقع فعلياً، دقيقة بدقيقة، ما دامت الصفحة أمام المستخدم.', 'Only people you invite can enter, with their email and a password they set. An invite link works once, and deleting a user cuts their access at once. Last seen and time are measured minute by minute while the page is open in front of the user.')}</p></div>`;
@@ -1087,8 +1191,8 @@ function nextRunISO() {
 const nextRunText = () => whenText(nextRunISO());
 // Gmail opens a thread only by its hex id; turn 'thread-f:<decimal>' links into '#all/<hex>'
 const mailUrl = (u) => { const m = (u || '').match(/#all\/thread-f:(\d+)/); if (!m) return u || ''; try { return u.replace(/#all\/thread-f:\d+.*$/, '#all/' + BigInt(m[1]).toString(16)); } catch (e) { return u; } };
-const alertLink = (a) => (isCEO() ? mailUrl(S.email_links['a:' + a.id] || a.open_url) : '');
-const itemLink = (q, it, i) => (isCEO() ? mailUrl(S.email_links[`q:${q.id}:${i}`] || it.url) : '');
+const alertLink = (a) => (isCEO() ? safeUrl(mailUrl(S.email_links['a:' + a.id] || a.open_url)) : '');
+const itemLink = (q, it, i) => (isCEO() ? safeUrl(mailUrl(S.email_links[`q:${q.id}:${i}`] || it.url)) : '');
 function alertText(a) { return [a.summary, a.needed && T('المطلوب: ', 'Needed: ') + a.needed, a.sender && T('من: ', 'From: ') + a.sender].filter(Boolean).join('\n'); }
 function openFromAlert(a, to) {
   const title = a.title, details = alertText(a);
@@ -1120,7 +1224,7 @@ function askPanelHTML() {
     ${q.status === 'answered' ? `<div class="a"><small>${T('كلود', 'Claude')} — ${esc(whenText(q.answered_at))}</small><div dir="auto" class="a-txt">${esc(q.answer || '')}</div>${(q.items || []).length ? `<ol>${q.items.map((it, i) => `<li><span dir="auto">${esc(it.title)}${it.detail ? ` (${esc(it.detail)})` : ''}</span>${itemLink(q, it, i) ? ` <a href="${esc(itemLink(q, it, i))}" target="_blank" rel="noopener">${T('فتح', 'Open')}</a>` : ''} <button class="link-btn" data-act="eye-item" data-q="${q.id}" data-i="${i}">${T('انقلها لمهمة', 'Make it a task')}</button></li>`).join('')}</ol>` : ''}</div>`
       : q.status === 'failed' ? `<div class="a dim">${T('تعذّر الرد على هذا السؤال. اكتبه مرة أخرى.', "Claude couldn't answer this one. Ask again.")}</div>`
       : `<div class="a pending">${T('بانتظار الفحص القادم ', 'Waiting for the next check, ')}${esc(nextRunText())}</div>`}`).join('');
-  const boxes = (S.ai_state?.mailboxes || []).map((b) => `<div class="bx"><div><b>${esc(isAr() ? b.label : b.label_en || b.label)}</b><span class="ltr">${esc(b.email)}</span></div><span class="st ${b.status === 'connected' ? 'ok' : 'wait'}">${b.status === 'connected' ? T('متصل', 'Connected') : T('بانتظار الربط', 'Not linked yet')}</span></div>`).join('');
+  const boxes = (S.ai_state?.mailboxes || []).map((b) => `<div class="bx"><div><b>${esc(isAr() ? b.label : b.label_en || b.label)}</b><span class="ltr">${esc(b.email)}</span></div><span class="st ${b.status === 'connected' ? 'ok' : b.status === 'error' ? 'bad' : 'wait'}">${b.status === 'connected' ? T('متصل', 'Connected') : b.status === 'error' ? T('تعذّر فحصه آخر مرة', 'Failed at the last check') : T('بانتظار الربط', 'Not linked yet')}</span></div>`).join('');
   return `<section class="ask"><h2>${ic('spark')}${T('اسأل كلود عن بريدك', 'Ask Claude about your email')}</h2><p class="note">${T('يقرأ كلود كل صناديقك ويرد هنا في الفحص القادم ', 'Claude reads all your mailboxes and answers here at the next check, ')}${esc(nextRunText())}.</p>
     <form class="form" data-form="ask"><textarea class="textarea" id="askq" name="question" dir="auto" maxlength="2000" placeholder="${T('مثال: راجع بريد آخر شهرين وأعطني ما ينتظر ردي', 'e.g. Review the last two months and list what is waiting for my reply')}"></textarea>
     <div class="qchips">${chips.map((c) => `<button type="button" data-act="ask-chip" data-v="${esc(c)}">${esc(c)}</button>`).join('')}</div><p class="err" data-err></p>
@@ -1145,7 +1249,7 @@ function aiLogHTML() {
       const p = S.profiles.find((x) => x.id === q.asked_by), s = stat(q);
       return `<article class="log-item"><div class="log-meta">${faceHTML(p, 'u-av sm')}<b>${esc(nameOf(p))}</b><span class="dim">${esc(fmtStamp(q.created_at))}</span><span class="lst ${s[0]}">${s[1]}</span></div>
         <p class="log-q" dir="auto">${esc(q.question)}</p>
-        ${q.status === 'answered' ? `<details><summary>${T('عرض رد كلود', "Show Claude's answer")}${q.answered_at ? ` <span class="dim">${esc(fmtStamp(q.answered_at))}</span>` : ''}</summary><div class="a-txt" dir="auto">${esc(q.answer || '')}</div>${(q.items || []).length ? `<ol>${q.items.map((it, i) => `<li><span dir="auto">${esc(it.title)}${it.detail ? ` (${esc(it.detail)})` : ''}</span>${itemLink(q, it, i) ? ` <a href="${esc(itemLink(q, it, i))}" target="_blank" rel="noopener">${T('فتح', 'Open')}</a>` : ''}</li>`).join('')}</ol>` : ''}</details>` : ''}
+        ${q.status === 'answered' ? `<details data-k="a:${esc(q.id)}"><summary>${T('عرض رد كلود', "Show Claude's answer")}${q.answered_at ? ` <span class="dim">${esc(fmtStamp(q.answered_at))}</span>` : ''}</summary><div class="a-txt" dir="auto">${esc(q.answer || '')}</div>${(q.items || []).length ? `<ol>${q.items.map((it, i) => `<li><span dir="auto">${esc(it.title)}${it.detail ? ` (${esc(it.detail)})` : ''}</span>${itemLink(q, it, i) ? ` <a href="${esc(itemLink(q, it, i))}" target="_blank" rel="noopener">${T('فتح', 'Open')}</a>` : ''}</li>`).join('')}</ol>` : ''}</details>` : ''}
       </article>`;
     }).join('') : emptyHTML(T('لا طلبات في السجل بعد.', 'No requests in the log yet.'))}</div>
     <button class="link-btn eye-toggle" data-act="eye-log">${T('العودة للرسائل', 'Back to emails')}</button>
@@ -1465,7 +1569,7 @@ function startReview() {
       </div>
       <p class="review-q">${T('ما وضع هذه المهمة؟', "What's the status of this task?")} (${i + 1} ${T('من', 'of')} ${list.length})</p>
       <div class="review-actions">
-        <button class="btn btn-gold" data-rv="done">${ic('check')}${T('تم تنفيذها', "It's done")}</button>
+        <button class="btn btn-gold" data-rv="done">${T('تم تنفيذها', "It's done")}</button>
         <button class="btn btn-line" data-rv="start">${ic('play')}${T('نبدأ الآن', 'Start now')}</button>
         <button class="btn btn-ghost" data-rv="tomorrow">${ic('moon')}${T('نؤجلها للغد', 'Move to tomorrow')}</button>
         <button class="link-btn" data-rv="skip">${T('تخطَّ الآن', 'Skip for now')}</button>
@@ -1527,8 +1631,8 @@ async function submitForm(form) {
       if (!v.title) throw new UserError(T('اكتب عنوان المهمة.', 'Enter a task title.'));
       const row = { title: v.title, details: v.details || null, company_id: v.company_id || null, priority: v.priority || 'normal', owner: v.owner || 'ceo', due_date: v.due_date || null, due_time: v.due_time || null };
       if (id) {
-        if (v.status) { row.status = v.status; const old = S.tasks.find((t) => t.id === id); if (v.status === 'done' && old.status !== 'done') row.done_at = nowISO(); if (v.status !== 'done') row.done_at = null; if (v.status === 'doing' && !old.started_at) row.started_at = nowISO(); }
-        upsert(S.tasks, await api.update('tasks', id, row)); api.log(id, 'edit').catch(() => {}); toast(T('حُفظت التعديلات.', 'Changes saved.'), { icon: 'check' });
+        if (v.status) { row.status = v.status; const old = findAny('tasks', id) || {}; if (v.status === 'done' && old.status !== 'done') row.done_at = nowISO(); if (v.status !== 'done') row.done_at = null; if (v.status === 'doing' && !old.started_at) row.started_at = nowISO(); }
+        place('tasks', await api.update('tasks', id, row)); api.log(id, 'edit').catch(() => {}); toast(T('حُفظت التعديلات.', 'Changes saved.'), { icon: 'check' });
       } else {
         const r = await api.insert('tasks', row); newId = r.id; upsert(S.tasks, r); api.log(r.id, 'create').catch(() => {});
         const nf = form._queue?.length ? await uploadFiles(r.id, form._queue, null) : 0;
@@ -1538,22 +1642,25 @@ async function submitForm(form) {
       const starts_at = `${v.date}T${v.start}:00+03:00`;
       const ends_at = v.end ? `${v.date}T${v.end}:00+03:00` : null;
       if (ends_at && ends_at <= starts_at) throw new UserError(T('وقت النهاية يجب أن يكون بعد وقت البداية.', 'End time must be after start time.'));
-      const row = { title: v.title, kind: v.kind || 'meeting', starts_at, ends_at, company_id: v.company_id || null, location: v.location || null, meeting_url: v.meeting_url || null, notes: v.notes || null };
-      const er = id ? await api.update('events', id, row) : await api.insert('events', row); if (!id) newId = er.id; upsert(S.events, er);
+      let murl = v.meeting_url || null;
+      if (murl && !/^[a-z][a-z0-9+.-]*:/i.test(murl)) murl = 'https://' + murl;
+      if (murl && !safeUrl(murl)) throw new UserError(T('رابط الاجتماع يجب أن يبدأ بـ https://', 'The meeting link must start with https://'));
+      const row = { title: v.title, kind: v.kind || 'meeting', starts_at, ends_at, company_id: v.company_id || null, location: v.location || null, meeting_url: murl, notes: v.notes || null };
+      const er = id ? await api.update('events', id, row) : await api.insert('events', row); if (!id) newId = er.id; place('events', er);
       S.ui.calSel = v.date; S.ui.calMonth = v.date.slice(0, 7);
       toast(id ? T('حُفظ الموعد.', 'Event saved.') : T('أُضيف الموعد إلى التقويم.', 'Event added to the calendar.'), { icon: 'cal' });
     } else if (kind === 'approval') {
       const amount = v.amount ? Number(String(v.amount).replace(/[,\s]/g, '')) : null;
       if (v.amount && !Number.isFinite(amount)) throw new UserError(T('اكتب المبلغ بالأرقام فقط.', 'Enter the amount in digits only.'));
       const row = { title: v.title, details: v.details || null, company_id: v.company_id || null, amount, currency: v.currency || 'SAR', urgency: v.urgency || 'normal' };
-      const ar = id ? await api.update('approvals', id, row) : await api.insert('approvals', row); if (!id) newId = ar.id; upsert(S.approvals, ar);
+      const ar = id ? await api.update('approvals', id, row) : await api.insert('approvals', row); if (!id) newId = ar.id; place('approvals', ar);
       toast(id ? T('حُفظ الطلب.', 'Request saved.') : T('أُرسل الطلب للمدير.', 'Request sent to the CEO.'), { icon: 'stamp' });
     } else if (kind === 'ask') {
       if (!v.question || v.question.length < 2) throw new UserError(T('اكتب سؤالك لكلود.', 'Write your question for Claude.'));
       const q = await api.insert('ai_questions', { question: v.question });
       upsert(S.ai_questions, q); S.ai_questions.sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
       toast(T(`وصل سؤالك. يرد كلود في الفحص القادم ${nextRunText()}.`, `Question sent. Claude answers at the next check, ${nextRunText()}.`), { icon: 'check' });
-      render(); return;
+      form.reset(); render(); return;
     } else if (kind === 'report') {
       const row = { summary: v.summary || null, accomplished: v.accomplished || null, pending: v.pending || null, blockers: v.blockers || null, mood: v.mood || 'good' };
       if (!id) row.report_date = todayKey();
@@ -1569,7 +1676,7 @@ async function submitForm(form) {
       toast(T('حُفظت الجهة.', 'Company saved.'), { icon: 'check' });
     } else if (kind === 'profile') {
       const r = await api.update('profiles', S.profile.id, { full_name: v.full_name || null, name_en: v.name_en || null });
-      Object.assign(S.profile, r); upsert(S.profiles, r); toast(T('حُفظ الاسم.', 'Name saved.'), { icon: 'check' }); render(); return;
+      Object.assign(S.profile, r); upsert(S.profiles, r); toast(T('حُفظ الاسم.', 'Name saved.'), { icon: 'check' }); form.reset(); render(); return;
     } else if (kind === 'ea') {
       if (!/^\S+@\S+\.\S+$/.test(v.email || '')) throw new UserError(T('اكتب بريداً إلكترونياً صحيحاً.', 'Enter a valid email address.'));
       let r;
@@ -1581,7 +1688,7 @@ async function submitForm(form) {
         throw ex;
       }
       await refreshMembers();
-      toast(r?.status === 'restored' ? T('أُعيد تفعيل الحساب، ويدخل بكلمة مروره السابقة.', 'Access restored; they sign in with their previous password.') : T('الدعوة جاهزة. أرسلها من القائمة عبر واتساب أو البريد.', 'Invite ready. Send it from the list by WhatsApp or email.'), { icon: 'check' }); render(); return;
+      toast(r?.status === 'restored' ? T('أُعيد تفعيل الحساب، ويدخل بكلمة مروره السابقة.', 'Access restored; they sign in with their previous password.') : T('الدعوة جاهزة. أرسلها من القائمة عبر واتساب أو البريد.', 'Invite ready. Send it from the list by WhatsApp or email.'), { icon: 'check' }); form.reset(); render(); return;
     }
     if (newId && form.dataset.alert) {
       try { upsert(S.email_alerts, await api.update('email_alerts', form.dataset.alert, { status: 'moved', moved_to: form.dataset.to, moved_ref: newId })); } catch (e) { console.error(e); }
@@ -1590,7 +1697,7 @@ async function submitForm(form) {
   } catch (e) {
     const msg = e instanceof UserError ? e.message : T('تعذّر الحفظ. تحقق من الاتصال وأعد المحاولة.', "Couldn't save. Check your connection and try again.");
     if (err) err.textContent = msg; else toast(msg, { icon: 'alert' });
-    console.error(e);
+    if (!(e instanceof UserError)) console.error(e);
   } finally { if (btn) btn.disabled = false; }
 }
 
@@ -1614,23 +1721,27 @@ function toggleNotif(open = !S.ui.notifOpen) {
 const NIC = { task_new: 'list', task_done: 'check', task_started: 'play', task_postponed: 'moon', approval_new: 'stamp', approval_decided: 'stamp', report_new: 'doc', event_new: 'cal', member_joined: 'users', email_critical: 'eye', ai_answer: 'spark' };
 const NTITLE = () => ({ task_new: T('مهمة جديدة', 'New task'), task_done: T('تم إنجاز مهمة', 'Task completed'), task_started: T('بدأ العمل على مهمة', 'Task started'), task_postponed: T('تأجيل مهمة', 'Task postponed'), approval_new: T('طلب موافقة جديد', 'New approval request'), report_new: T('تقرير يومي جديد', 'New daily report'), event_new: T('موعد جديد في التقويم', 'New calendar event'), member_joined: T('قُبلت الدعوة وأُنشئ الحساب', 'Invite accepted, account created'), email_critical: T('رسالة حرجة في البريد', 'Critical email'), ai_answer: T('ردّ كلود على السؤال', 'Claude answered') });
 function notifTitle(n) {
-  if (n.kind === 'approval_decided') return isAr() ? n.title : ({ 'تمت الموافقة': 'Approved', 'تم الرفض': 'Rejected', 'مطلوب توضيح': 'More info needed' }[n.title] || 'Request updated');
+  if (n.kind === 'approval_decided') return isAr() ? n.title : ({ 'تمت الموافقة': 'Approved', 'تم الرفض': 'Rejected', 'مطلوب توضيح': 'More info needed', 'أُعيد إرسال الطلب بعد التوضيح': 'Resubmitted with the details you asked for' }[n.title] || 'Request updated');
   return NTITLE()[n.kind] || n.title;
 }
 function renderNotifPanel() {
-  document.querySelector('.notif-panel')?.remove();
+  const was = document.querySelector('.notif-panel'), top = was ? was.scrollTop : 0;
+  was?.remove();
   const el = document.createElement('div');
   el.className = 'notif-panel';
   el.innerHTML = `<header><b>${T('التنبيهات', 'Alerts')}</b><button class="icon-btn" data-act="notif-toggle" aria-label="${T('إغلاق', 'Close')}">${ic('x')}</button></header>
     ${S.notifications.length ? S.notifications.slice(0, 40).map((n) => `<button class="notif ${n.read_at ? '' : 'unread'}" data-act="notif-open" data-link="${esc(n.link || '')}"><span class="ic">${ic(NIC[n.kind] || 'bell')}</span><span style="flex:1;min-width:0"><b>${esc(notifTitle(n))}</b><span dir="auto">${esc(n.body || '')}</span><time>${relTime(n.created_at)}</time></span></button>`).join('')
       : `<p class="dim" style="padding:8px 10px;margin:0">${T('لا تنبيهات بعد. ستظهر هنا عند إضافة مهمة أو طلب أو تقرير.', 'No alerts yet. They appear here when a task, request or report is added.')}</p>`}`;
   document.body.appendChild(el);
+  if (top) el.scrollTop = top;
 }
 function openLink(link) {
-  const [type, id] = (link || '').split(':');
+  link = link || '';
+  const [type, id] = link.split(':');
   toggleNotif(false);
-  if (type === 'task') { const t = S.tasks.find((x) => x.id === id); location.hash = '#/tasks'; if (t) setTimeout(() => taskSheet(t), 50); }
-  else if (type === 'approval') location.hash = '#/approvals';
+  if (link.startsWith('#/')) { if (location.hash !== link) location.hash = link; else window.scrollTo(0, 0); } // critical email, Claude's answer, a new member
+  else if (type === 'task') { const t = findAny('tasks', id); location.hash = '#/tasks'; if (t) setTimeout(() => taskSheet(t), 50); }
+  else if (type === 'approval') { const a = findAny('approvals', id); if (a) S.ui.apprTab = a.archived_at ? 'archived' : a.status === 'pending' || a.status === 'info' ? 'pending' : 'done'; if (location.hash !== '#/approvals') location.hash = '#/approvals'; else render(); }
   else if (type === 'report') location.hash = '#/reports';
   else if (type === 'event') { const e = S.events.find((x) => x.id === id); if (e) { S.ui.calSel = dKey(new Date(e.starts_at)); S.ui.calMonth = S.ui.calSel.slice(0, 7); } location.hash = '#/calendar'; }
 }
@@ -1736,7 +1847,7 @@ const H = {
   'eye-item': (el) => { const q = S.ai_questions.find((x) => x.id === el.dataset.q); const it = q?.items?.[Number(el.dataset.i)]; if (it) taskSheet(null, { title: it.title, details: it.detail || '', due: '', owner: isCEO() ? 'ceo' : 'ea' }); },
   'ask-chip': (el) => { const ta = $('#askq'); if (ta) { ta.value = el.dataset.v; ta.focus(); } },
   'members-refresh': async () => { await refreshMembers(); toast(T('حُدّثت القائمة.', 'List updated.'), { icon: 'check' }); },
-  'logout': async () => { if (DEMO) { location.href = location.pathname; return; } await sb.auth.signOut(); location.hash = ''; location.reload(); },
+  'logout': async () => { if (DEMO) { location.href = location.pathname; return; } S.leaving = true; await sb.auth.signOut(); location.hash = ''; location.reload(); },
 };
 document.addEventListener('click', (e) => {
   const pick = e.target.closest('.pick button');
@@ -1755,6 +1866,7 @@ document.addEventListener('click', (e) => {
 });
 document.addEventListener('submit', (e) => { const f = e.target.closest('form[data-form]'); if (!f || f.dataset.form === 'decide') return; e.preventDefault(); submitForm(f); });
 document.addEventListener('input', (e) => {
+  if (e.target.closest && e.target.closest('#app')) lastType = Date.now();
   if (e.target.id === 'taskSearch') { S.ui.filter.q = e.target.value; const g = $('#taskGroups'); if (g) g.innerHTML = taskGroupsHTML(); }
   if (e.target.name === 'due_date') { const q = e.target.form?.querySelector('[data-pick="_q"]'); q?.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === e.target.value)); }
 });
@@ -1817,8 +1929,6 @@ function renderAuth(mode = 'login', msg = '') {
         const { data, error } = await sb.auth.signInWithPassword({ email: v.email, password: v.password }); if (error) throw error;
         await enter(data.session);
       } else if (mode === 'signup' || mode === 'invite') {
-        const { data: ok, error: e1 } = await sb.rpc('email_allowed', { p_email: v.email }); if (e1) throw e1;
-        if (!ok) { err.textContent = T('هذا البريد غير مصرّح له بدخول المكتب.', 'This email is not allowed into the office.'); return; }
         const { data, error } = await sb.auth.signUp({ email: v.email, password: v.password, options: { emailRedirectTo: location.origin + location.pathname, data: { invite_code: params.get('invite') || '' } } }); if (error) throw error;
         if (data.session) await enter(data.session);
         else renderAuth('login', T('أرسلنا رابط تأكيد إلى بريدك. افتحه ثم سجّل الدخول.', 'We sent a confirmation link to your email. Open it, then sign in.'));
@@ -1851,17 +1961,20 @@ function start() {
   // alerts that arrived while the office was closed: one chime, one banner
   setTimeout(() => alertNew(S.notifications, { summary: true }), 700);
   const key = 'review:' + todayKey();
-  if (isCEO() && reviewList().length && !localStorage.getItem(key)) {
+  let reviewed = false; try { reviewed = !!localStorage.getItem(key); } catch (e) { /* ignore */ }
+  if (isCEO() && reviewList().length && !reviewed) {
     try { localStorage.setItem(key, '1'); } catch (e) { /* ignore */ }
     setTimeout(startReview, 900);
   }
-  setInterval(() => { if (!sheetEl) render(); }, 5 * 60 * 1000);
+  // every 5 minutes: refresh the labels; every half hour a light catch-up in case a live change was missed
+  setInterval(() => { if (document.visibilityState !== 'visible') return; if (Date.now() - lastSync > 30 * 60000) resync(true); else if (!sheetEl) softRender(); }, 5 * 60 * 1000);
   heartbeat(); setInterval(heartbeat, 60 * 1000);
   if (isCEO()) refreshMembers();
 }
 
 async function boot() {
   drawBackdrop();
+  let bye = ''; try { bye = sessionStorage.getItem('bye') || ''; sessionStorage.removeItem('bye'); } catch (e) { /* ignore */ }
   if (DEMO) { await loadData(); start(); return; }
   renderLoading();
   if (!window.supabase) { await new Promise((r) => window.addEventListener('load', r, { once: true })); }
@@ -1869,6 +1982,7 @@ async function boot() {
   api = sbApi();
   sb.auth.onAuthStateChange((ev) => {
     if (ev === 'PASSWORD_RECOVERY') { S.recovery = true; renderAuth('newpass'); }
+    else if (ev === 'SIGNED_OUT' && S.profile) leave('expired'); // signed out elsewhere, or the session was ended
   });
   const { data: { session } } = await sb.auth.getSession();
   if (S.recovery) return;
@@ -1879,7 +1993,7 @@ async function boot() {
     if (data && data.email) { S.inviteInfo = data; return renderAuth('invite'); }
     return renderAuth('login', T('رابط الدعوة غير صالح أو سبق استخدامه. سجّلي الدخول بكلمة المرور.', 'This invite link is invalid or already used. Sign in with your password.'));
   }
-  renderAuth('login');
+  renderAuth('login', bye === 'removed' ? T('أُوقف وصول هذا الحساب إلى المكتب.', 'This account no longer has access to the office.') : bye === 'expired' ? T('انتهت الجلسة. سجّل الدخول من جديد.', 'Your session ended. Sign in again.') : '');
 }
 boot();
 

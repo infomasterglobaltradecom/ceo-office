@@ -583,6 +583,7 @@ html[dir=rtl] [dir=auto]{text-align:right}
 .bx .st{margin-inline-start:auto;font-size:12px;padding:3px 9px;border-radius:999px;white-space:nowrap}
 .bx .st.ok{color:#CFE7C5;background:rgba(147,181,133,.18)}
 .bx .st.wait{color:var(--gold-hi);background:rgba(201,162,75,.16)}
+.bx .st.bad{color:#F2A9B4;background:rgba(217,86,106,.16)}
 .ask .form{gap:0}
 .ask .err:empty{display:none}
 
